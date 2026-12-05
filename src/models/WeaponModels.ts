@@ -45,11 +45,11 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
   // Blade — custom lofted cross-section
   // ------------------------------------------------------------------
   const sections = [
-    { y: 0.0, width: 0.18, thickness: 0.048 },
-    { y: 0.16, width: 0.205, thickness: 0.052 },
-    { y: bladeLength * 0.55, width: 0.165, thickness: 0.043 },
-    { y: bladeLength * 0.82, width: 0.118, thickness: 0.033 },
-    { y: bladeLength * 0.95, width: 0.06, thickness: 0.022 },
+    { y: 0.0, width: 0.205, thickness: 0.052 },
+    { y: 0.16, width: 0.232, thickness: 0.056 },
+    { y: bladeLength * 0.55, width: 0.188, thickness: 0.046 },
+    { y: bladeLength * 0.82, width: 0.13, thickness: 0.035 },
+    { y: bladeLength * 0.95, width: 0.065, thickness: 0.023 },
     { y: bladeLength, width: 0.008, thickness: 0.008 },
   ];
 
@@ -69,6 +69,7 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
 
   const positions: number[] = [];
   const colors: number[] = [];
+  const uvs: number[] = [];
   const indices: number[] = [];
   const pointCount = crossSection.length;
   const ringCount = sections.length;
@@ -94,6 +95,9 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
       positions.push((px * section.width) / 2, section.y, (pz * section.thickness) / 2);
       const col = new THREE.Color(colorForPoint(p, r));
       colors.push(col.r, col.g, col.b);
+      // Planar blade UVs: the edge columns map to the chipped borders of the
+      // steel texture while the centre follows the fuller.
+      uvs.push((px + 1) * 0.5, section.y / bladeLength);
     }
   }
   for (let r = 0; r < ringCount - 1; r++) {
@@ -110,6 +114,7 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
   const baseCenterIndex = positions.length / 3;
   positions.push(0, 0, 0);
   colors.push(0.35, 0.38, 0.41);
+  uvs.push(0.5, 0.0);
   for (let p = 0; p < pointCount; p++) {
     const next = (p + 1) % pointCount;
     indices.push(baseCenterIndex, next, p);
@@ -118,6 +123,7 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
   const tipCenterIndex = positions.length / 3;
   positions.push(0, bladeLength, 0);
   colors.push(0.62, 0.66, 0.7);
+  uvs.push(0.5, 1.0);
   const lastRingStart = (ringCount - 1) * pointCount;
   for (let p = 0; p < pointCount; p++) {
     const next = (p + 1) % pointCount;
@@ -127,7 +133,7 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
   const bladeGeo = new THREE.BufferGeometry();
   bladeGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   bladeGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  bladeGeo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((positions.length / 3) * 2), 2));
+  bladeGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   bladeGeo.setIndex(indices);
   bladeGeo.computeVertexNormals();
   bladeGeo.translate(0, bladeBaseY, 0);
@@ -156,13 +162,13 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
   // ------------------------------------------------------------------
   // Guard
   // ------------------------------------------------------------------
-  addColoredBox(parts, 0.2, 0.1, 0.13, 0x434b53, 0, guardY, 0);
-  addColoredBox(parts, 0.52, 0.055, 0.115, GUARD, 0, guardY + 0.035, 0, 0, 0, 0);
-  addColoredBox(parts, 0.11, 0.08, 0.15, 0x3a424a, 0, guardY + 0.015, 0);
-  addColoredBox(parts, 0.06, 0.12, 0.16, BRASS, -0.21, guardY + 0.04, 0);
-  addColoredBox(parts, 0.06, 0.12, 0.16, BRASS, 0.21, guardY + 0.04, 0);
-  addColoredBox(parts, 0.09, 0.045, 0.1, 0x2f363d, -0.27, guardY + 0.02, 0.015, 0, 0, 0.18);
-  addColoredBox(parts, 0.09, 0.045, 0.1, 0x2f363d, 0.27, guardY + 0.02, 0.015, 0, 0, -0.18);
+  addColoredBox(parts, 0.16, 0.09, 0.13, 0x434b53, 0, guardY, 0);
+  addColoredBox(parts, 0.4, 0.05, 0.11, GUARD, 0, guardY + 0.035, 0, 0, 0, 0);
+  addColoredBox(parts, 0.11, 0.08, 0.14, 0x3a424a, 0, guardY + 0.015, 0);
+  addColoredBox(parts, 0.05, 0.1, 0.14, BRASS, -0.16, guardY + 0.04, 0);
+  addColoredBox(parts, 0.05, 0.1, 0.14, BRASS, 0.16, guardY + 0.04, 0);
+  addColoredBox(parts, 0.075, 0.04, 0.09, 0x2f363d, -0.21, guardY + 0.02, 0.015, 0, 0, 0.18);
+  addColoredBox(parts, 0.075, 0.04, 0.09, 0x2f363d, 0.21, guardY + 0.02, 0.015, 0, 0, -0.18);
 
   // ------------------------------------------------------------------
   // Handle & pommel

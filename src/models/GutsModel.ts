@@ -1,37 +1,41 @@
 import * as THREE from 'three';
-import {
-  addColoredBlob,
-  addColoredBox,
-  addColoredCylinder,
-  mergeColored,
-  paintGeometry,
-} from '../utils/geometry';
-import { lambert } from '../utils/materials';
 import { createGoldenAgeGreatsword, type GreatswordModel } from './WeaponModels';
+import {
+  createCape,
+  createDome,
+  createHairLock,
+  createLoft,
+  createShell,
+  mergeCharacterParts,
+  type LoftRing,
+} from './CharacterGeometry';
+import {
+  createBladeTexture,
+  createClothTexture,
+  createFaceTexture,
+  createHairTexture,
+  createLeatherTexture,
+  createSkinTexture,
+  createSteelTexture,
+} from './CharacterTextures';
 
 const C = {
-  skin: 0xb58768,
-  skinShadow: 0x8c6550,
-  skinLight: 0xc79a78,
-  hair: 0x171412,
-  hairHi: 0x302923,
-  steel: 0x667079,
-  steelDark: 0x3d444c,
-  steelLight: 0x9aa4ad,
-  steelEdge: 0xbcc6cf,
-  brass: 0x987a45,
-  leather: 0x4b3523,
-  leatherDark: 0x2e2117,
-  leatherLight: 0x664a31,
-  cloth: 0x2e3036,
-  clothDark: 0x1f2025,
-  clothAlt: 0x39362f,
-  cape: 0x2d2823,
-  blade: 0x8f99a2,
-  bladeEdge: 0xc7d0d8,
-  scar: 0xc9a78d,
-  eye: 0x11100e,
-  mouth: 0x56372d,
+  skin: 0xb98967,
+  skinShadow: 0x8d5e46,
+  steel: 0x99a5ae,
+  steelDark: 0x59646e,
+  steelLight: 0xc3ced6,
+  brass: 0xb08d50,
+  leather: 0x61422b,
+  leatherDark: 0x362418,
+  leatherLight: 0x7d5a3b,
+  cloth: 0x3a3f46,
+  clothDark: 0x292d33,
+  clothAlt: 0x50534e,
+  cape: 0x3b352e,
+  hair: 0x181512,
+  mouth: 0x4b2c23,
+  scar: 0xd7a184,
 };
 
 export interface GutsRig {
@@ -67,215 +71,593 @@ export interface GutsRig {
   swordTip: THREE.Object3D;
   swordModel: GreatswordModel;
   armLengths: { upper: number; lower: number };
+  legLengths: { upper: number; lower: number };
+  handOffset: number;
 }
 
-const VERTEX_MATERIAL = lambert(0xffffff, { vertexColors: true });
-
-function applyTransform(
-  geometry: THREE.BufferGeometry,
-  x: number,
-  y: number,
-  z: number,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-  sx = 1,
-  sy = 1,
-  sz = 1,
-): THREE.BufferGeometry {
-  const matrix = new THREE.Matrix4().compose(
-    new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
-    new THREE.Vector3(sx, sy, sz),
-  );
-  geometry.applyMatrix4(matrix);
-  return geometry;
+interface Materials {
+  skin: THREE.MeshLambertMaterial;
+  face: THREE.MeshLambertMaterial;
+  armor: THREE.MeshPhongMaterial;
+  leather: THREE.MeshLambertMaterial;
+  cloth: THREE.MeshLambertMaterial;
+  hair: THREE.MeshLambertMaterial;
+  cape: THREE.MeshLambertMaterial;
 }
 
-/** Faceted truncated-pyramid block used for armour and muscle masses. */
-function addTaperedBox(
-  parts: THREE.BufferGeometry[],
-  topWidth: number,
-  bottomWidth: number,
-  height: number,
-  topDepth: number,
-  bottomDepth: number,
-  color: number,
-  x: number,
-  y: number,
-  z: number,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-): void {
-  const hh = height * 0.5;
-  const tw = topWidth * 0.5;
-  const bw = bottomWidth * 0.5;
-  const td = topDepth * 0.5;
-  const bd = bottomDepth * 0.5;
-  const positions = new Float32Array([
-    -bw, -hh, -bd, bw, -hh, -bd, bw, -hh, bd, -bw, -hh, bd,
-    -tw, hh, -td, tw, hh, -td, tw, hh, td, -tw, hh, td,
-  ]);
-  const indices = [
-    0, 1, 2, 0, 2, 3, // bottom
-    4, 6, 5, 4, 7, 6, // top
-    0, 5, 1, 0, 4, 5, // back
-    1, 6, 2, 1, 5, 6, // right
-    2, 7, 3, 2, 6, 7, // front
-    3, 4, 0, 3, 7, 4, // left
-  ];
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  paintGeometry(geo, color);
-  applyTransform(geo, x, y, z, rx, ry, rz);
-  parts.push(geo);
+let cachedMaterials: Materials | null = null;
+let cachedBlade: THREE.MeshPhongMaterial | null = null;
+let cachedNostril: THREE.MeshBasicMaterial | null = null;
+
+function getMaterials(): Materials {
+  if (cachedMaterials) return cachedMaterials;
+  const skin = new THREE.MeshLambertMaterial({ map: createSkinTexture(), flatShading: true });
+  const face = new THREE.MeshLambertMaterial({
+    map: createFaceTexture(),
+    flatShading: true,
+    emissive: 0x160d09,
+    emissiveIntensity: 0.35,
+  });
+  const armor = new THREE.MeshPhongMaterial({
+    map: createSteelTexture(),
+    vertexColors: true,
+    flatShading: true,
+    shininess: 22,
+    specular: 0x46525c,
+  });
+  const leather = new THREE.MeshLambertMaterial({ map: createLeatherTexture(), vertexColors: true, flatShading: true });
+  const cloth = new THREE.MeshLambertMaterial({ map: createClothTexture(), vertexColors: true, flatShading: true });
+  const hair = new THREE.MeshLambertMaterial({ map: createHairTexture(), vertexColors: true, flatShading: true });
+  const cape = new THREE.MeshLambertMaterial({
+    map: createClothTexture(),
+    vertexColors: true,
+    flatShading: true,
+    side: THREE.DoubleSide,
+  });
+  cachedMaterials = { skin, face, armor, leather, cloth, hair, cape };
+  return cachedMaterials;
 }
 
-function addLimb(
-  parts: THREE.BufferGeometry[],
-  topRadius: number,
-  bottomRadius: number,
-  height: number,
-  faces: number,
-  color: number,
-  x: number,
-  y: number,
-  z: number,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-  depthScale = 1,
-): void {
-  const geo = new THREE.CylinderGeometry(topRadius, bottomRadius, height, faces, 1);
-  geo.scale(1, 1, depthScale);
-  paintGeometry(geo, color);
-  applyTransform(geo, x, y, z, rx, ry, rz);
-  parts.push(geo);
+function getBladeMaterial(): THREE.MeshPhongMaterial {
+  if (cachedBlade) return cachedBlade;
+  cachedBlade = new THREE.MeshPhongMaterial({
+    map: createBladeTexture(),
+    vertexColors: true,
+    flatShading: true,
+    shininess: 34,
+    specular: 0x65727c,
+  });
+  return cachedBlade;
 }
 
-function addPlate(
-  parts: THREE.BufferGeometry[],
-  width: number,
-  height: number,
-  depth: number,
-  color: number,
-  x: number,
-  y: number,
-  z: number,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-): void {
-  addColoredBox(parts, width, height, depth, color, x, y, z, rx, ry, rz);
-  // a darker rim gives the plate a forged bevel without adding draw calls
-  addColoredBox(parts, width * 1.02, 0.012, depth * 1.12, 0x2c3238, x, y + height * 0.5, z, rx, ry, rz);
-  addColoredBox(parts, width * 1.02, 0.012, depth * 1.12, 0x2c3238, x, y - height * 0.5, z, rx, ry, rz);
-}
-
-function addRivet(parts: THREE.BufferGeometry[], x: number, y: number, z: number, size = 0.018, color = C.steelLight): void {
-  addColoredCylinder(parts, size, size, 0.012, 5, color, x, y, z, Math.PI / 2, 0, 0);
-}
-
-function addMesh(parent: THREE.Object3D, geometry: THREE.BufferGeometry): THREE.Mesh {
-  const mesh = new THREE.Mesh(geometry, VERTEX_MATERIAL);
+function attach(parent: THREE.Object3D, parts: THREE.BufferGeometry[], material: THREE.Material): THREE.Mesh | null {
+  if (parts.length === 0) return null;
+  const mesh = new THREE.Mesh(mergeCharacterParts(parts), material);
   mesh.castShadow = false;
   mesh.frustumCulled = true;
   parent.add(mesh);
   return mesh;
 }
 
-/**
- * Procedural Golden Age Guts. This rig exposes real anatomical pivots for the
- * pelvis, spine, chest, neck, head, shoulders, elbows, wrists, hips, knees and
- * ankles. The sword lives in a chest-mounted socket and is held by two-bone IK
- * hands, so the grip is never visually detached from the weapon.
- */
+function tuneRing(ring: LoftRing): LoftRing {
+  return { square: 0.55, ...ring };
+}
+
+function createHeadSolid(): THREE.BufferGeometry {
+  const rings = [
+    { y: -0.07, width: 0.052, depth: 0.07, z: 0.06 },
+    { y: -0.052, width: 0.095, depth: 0.1, z: 0.055 },
+    { y: -0.02, width: 0.13, depth: 0.13, z: 0.05 },
+    { y: 0.015, width: 0.158, depth: 0.155, z: 0.045 },
+    { y: 0.055, width: 0.174, depth: 0.175, z: 0.045 },
+    { y: 0.1, width: 0.186, depth: 0.19, z: 0.04 },
+    { y: 0.145, width: 0.18, depth: 0.192, z: 0.035 },
+    { y: 0.19, width: 0.154, depth: 0.18, z: 0.03 },
+    { y: 0.225, width: 0.11, depth: 0.13, z: 0.025 },
+    { y: 0.245, width: 0.05, depth: 0.065, z: 0.02 },
+  ];
+  const segments = 16;
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (let r = 0; r < rings.length; r++) {
+    const ring = rings[r];
+    for (let s = 0; s < segments; s++) {
+      const a = (s / segments) * Math.PI * 2;
+      const x = Math.sin(a) * ring.width * 0.5;
+      const z = Math.cos(a) * ring.depth * 0.5 + ring.z;
+      positions.push(x, ring.y, z);
+      const back = z < -0.035;
+      const u = back ? 0.02 : THREE.MathUtils.clamp(0.5 + x / 0.42, 0.055, 0.945);
+      const v = THREE.MathUtils.clamp((ring.y + 0.09) / 0.335, 0.015, 0.985);
+      uvs.push(u, v);
+      colors.push(1, 1, 1);
+    }
+  }
+  for (let r = 0; r < rings.length - 1; r++) {
+    for (let s = 0; s < segments; s++) {
+      const next = (s + 1) % segments;
+      const a = r * segments + s;
+      const b = r * segments + next;
+      const c = (r + 1) * segments + s;
+      const d = (r + 1) * segments + next;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  // Caps.
+  const bottom = positions.length / 3;
+  positions.push(0, rings[0].y, rings[0].z ?? 0);
+  colors.push(1, 1, 1);
+  uvs.push(0.5, 0.02);
+  for (let s = 0; s < segments; s++) indices.push(bottom, (s + 1) % segments, s);
+  const topBase = (rings.length - 1) * segments;
+  const top = positions.length / 3;
+  positions.push(0, rings[rings.length - 1].y, rings[rings.length - 1].z ?? 0);
+  colors.push(1, 1, 1);
+  uvs.push(0.5, 0.98);
+  for (let s = 0; s < segments; s++) indices.push(top, topBase + s, topBase + ((s + 1) % segments));
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createNose(parts: THREE.BufferGeometry[]): void {
+  // Bridge, tip, wings and nostril shadows are a single faceted nose mass.
+  const positions = new Float32Array([
+    0, 0.135, 0.132,
+    -0.024, 0.1, 0.146,
+    0.024, 0.1, 0.146,
+    0, 0.068, 0.155,
+    -0.033, 0.061, 0.143,
+    0.033, 0.061, 0.143,
+    -0.018, 0.078, 0.141,
+    0.018, 0.078, 0.141,
+    -0.033, 0.061, 0.135,
+    0.033, 0.061, 0.135,
+  ]);
+  const indices = [
+    0, 1, 2, 1, 3, 2, 2, 3, 5, 1, 4, 3, 0, 6, 1, 6, 4, 1, 0, 2, 7, 2, 5, 7,
+    6, 7, 4, 7, 5, 4, 4, 7, 8, 7, 9, 5,
+  ];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(positions.length).fill(1), 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((positions.length / 3) * 2).fill(0.5), 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  parts.push(geo);
+}
+
+function createEar(side: number, parts: THREE.BufferGeometry[]): void {
+  const geo = createDome(0.037, 0.072, 0.028, 6, 3, C.skinShadow, 0.18);
+  geo.rotateZ(side * 0.12);
+  geo.rotateY(side * -0.16);
+  geo.translate(side * 0.094, 0.035, 0.005);
+  parts.push(geo);
+}
+
+function createFist(side: number, materialParts: THREE.BufferGeometry[][]): void {
+  const leatherParts = materialParts[0];
+  const armorParts = materialParts[1];
+  // Palm mass, sitting behind the grip.
+  const palm = createLoft(
+    [
+      tuneRing({ y: -0.052, width: 0.072, depth: 0.05, z: -0.028 }),
+      tuneRing({ y: 0.0, width: 0.092, depth: 0.06, z: -0.03 }),
+      tuneRing({ y: 0.048, width: 0.088, depth: 0.058, z: -0.026 }),
+      tuneRing({ y: 0.068, width: 0.065, depth: 0.045, z: -0.02 }),
+    ],
+    { color: C.leatherDark, segments: 7, uvScale: [1, 1] },
+  );
+  leatherParts.push(palm);
+  // Cuff around the wrist.
+  const cuff = createLoft(
+    [
+      tuneRing({ y: -0.085, width: 0.11, depth: 0.095 }),
+      tuneRing({ y: -0.04, width: 0.105, depth: 0.09 }),
+      tuneRing({ y: 0.0, width: 0.092, depth: 0.08 }),
+    ],
+    { color: C.leather, segments: 8, capTop: false, capBottom: false, uvScale: [2, 1] },
+  );
+  leatherParts.push(cuff);
+  // Four curled fingers wrapping the handle (torus arcs read as a real fist).
+  for (let i = 0; i < 4; i++) {
+    const finger = new THREE.TorusGeometry(0.043 + i * 0.0015, 0.0105, 4, 7, Math.PI * 1.05);
+    finger.rotateX(Math.PI * 0.5);
+    finger.rotateY(-Math.PI * 0.52);
+    finger.translate(side * 0.003, 0.047 - i * 0.026, 0.013);
+    const colors = new Float32Array(finger.getAttribute('position').count * 3);
+    const c = new THREE.Color(i % 2 === 0 ? 0x6b4a32 : 0x5a3c28);
+    for (let v = 0; v < colors.length; v += 3) {
+      colors[v] = c.r;
+      colors[v + 1] = c.g;
+      colors[v + 2] = c.b;
+    }
+    finger.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    leatherParts.push(finger);
+  }
+  // Thumb across the front of the grip.
+  const thumb = new THREE.CylinderGeometry(0.014, 0.011, 0.065, 5);
+  thumb.rotateZ(Math.PI * 0.5);
+  thumb.rotateY(side * 0.4);
+  thumb.translate(side * -0.012, 0.018, 0.052);
+  const thumbColors = new Float32Array(thumb.getAttribute('position').count * 3);
+  const tc = new THREE.Color(0x6f4d34);
+  for (let v = 0; v < thumbColors.length; v += 3) {
+    thumbColors[v] = tc.r;
+    thumbColors[v + 1] = tc.g;
+    thumbColors[v + 2] = tc.b;
+  }
+  thumb.setAttribute('color', new THREE.BufferAttribute(thumbColors, 3));
+  leatherParts.push(thumb);
+  // Knuckle plate on the back of the glove.
+  const plate = createDome(0.075, 0.028, 0.055, 6, 2, C.steelDark, 0.16);
+  plate.rotateX(-Math.PI * 0.45);
+  plate.translate(0, 0.035, -0.055);
+  armorParts.push(plate);
+}
+
+function createBootParts(side: number): { leather: THREE.BufferGeometry[]; armor: THREE.BufferGeometry[] } {
+  const leather: THREE.BufferGeometry[] = [];
+  const armor: THREE.BufferGeometry[] = [];
+  // Ankle / heel mass.
+  const ankle = createLoft(
+    [
+      tuneRing({ y: -0.16, width: 0.175, depth: 0.215, z: 0.03 }),
+      tuneRing({ y: -0.11, width: 0.165, depth: 0.195, z: 0.025 }),
+      tuneRing({ y: -0.04, width: 0.145, depth: 0.155, z: 0.0 }),
+      tuneRing({ y: 0.02, width: 0.133, depth: 0.145, z: -0.005 }),
+    ],
+    { color: C.leatherDark, segments: 8, uvScale: [1, 1] },
+  );
+  leather.push(ankle);
+  // Foot sole and toe box, built from sections along Z.
+  const sections = [
+    { z: -0.11, y: -0.155, w: 0.135, h: 0.065 },
+    { z: -0.04, y: -0.165, w: 0.15, h: 0.075 },
+    { z: 0.06, y: -0.16, w: 0.16, h: 0.085 },
+    { z: 0.16, y: -0.145, w: 0.145, h: 0.075 },
+    { z: 0.23, y: -0.12, w: 0.11, h: 0.055 },
+  ];
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i < sections.length; i++) {
+    const s = sections[i];
+    const corners = [
+      [-s.w * 0.5, s.y, s.z],
+      [s.w * 0.5, s.y, s.z],
+      [s.w * 0.5, s.y + s.h, s.z],
+      [-s.w * 0.5, s.y + s.h, s.z],
+    ];
+    for (let j = 0; j < 4; j++) {
+      positions.push(corners[j][0], corners[j][1], corners[j][2]);
+      const c = new THREE.Color(j < 2 ? C.leatherDark : C.leather);
+      colors.push(c.r, c.g, c.b);
+      uvs.push(j / 3, i / (sections.length - 1));
+    }
+  }
+  for (let i = 0; i < sections.length - 1; i++) {
+    for (let j = 0; j < 4; j++) {
+      const next = (j + 1) % 4;
+      const a = i * 4 + j;
+      const b = i * 4 + next;
+      const c = (i + 1) * 4 + j;
+      const d = (i + 1) * 4 + next;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  leather.push(geo);
+  // Toe cap and shin plate.
+  const toe = createDome(0.15, 0.07, 0.16, 6, 3, C.steelDark, 0.2);
+  toe.rotateX(-Math.PI * 0.5);
+  toe.translate(0, -0.09, 0.14);
+  armor.push(toe);
+  const shinPlate = createShell(
+    [
+      tuneRing({ y: -0.24, width: 0.14, depth: 0.13, z: 0.02 }),
+      tuneRing({ y: -0.08, width: 0.16, depth: 0.15, z: 0.01 }),
+      tuneRing({ y: 0.05, width: 0.15, depth: 0.14, z: 0.0 }),
+    ],
+    Math.PI * 0.22,
+    Math.PI * 0.78,
+    0.012,
+    { color: C.steelDark, segments: 6, uvScale: [1, 1] },
+  );
+  armor.push(shinPlate);
+  // Strap across the instep.
+  const strap = createLoft(
+    [
+      tuneRing({ y: -0.1, width: 0.17, depth: 0.23, z: 0.03 }),
+      tuneRing({ y: -0.06, width: 0.17, depth: 0.23, z: 0.03 }),
+    ],
+    { color: C.leather, segments: 8, capTop: false, capBottom: false, uvScale: [2, 1] },
+  );
+  leather.push(strap);
+  if (side > 0) {
+    const buckle = new THREE.CylinderGeometry(0.018, 0.018, 0.012, 6);
+    buckle.rotateX(Math.PI * 0.5);
+    buckle.translate(0.085, -0.03, 0.12);
+    const bc = new Float32Array(buckle.getAttribute('position').count * 3);
+    const bcol = new THREE.Color(C.brass);
+    for (let v = 0; v < bc.length; v += 3) {
+      bc[v] = bcol.r;
+      bc[v + 1] = bcol.g;
+      bc[v + 2] = bcol.b;
+    }
+    buckle.setAttribute('color', new THREE.BufferAttribute(bc, 3));
+    armor.push(buckle);
+  }
+  return { leather, armor };
+}
+
 export function createGutsModel(): GutsRig {
+  const materials = getMaterials();
   const root = new THREE.Group();
   root.name = 'Guts';
-  // The boot soles extend a little below the local origin; lift the body so
-  // the character stands exactly on the terrain.
   root.position.y = 0.05;
 
   const hips = new THREE.Group();
-  hips.position.set(0, 0.95, 0);
+  hips.position.set(0, 0.99, 0);
   root.add(hips);
 
   // ------------------------------------------------------------------
   // Pelvis, belt and tassets
   // ------------------------------------------------------------------
-  const pelvisParts: THREE.BufferGeometry[] = [];
-  addTaperedBox(pelvisParts, 0.3, 0.34, 0.17, 0.22, 0.24, C.cloth, 0, 0.01, 0);
-  addTaperedBox(pelvisParts, 0.36, 0.35, 0.08, 0.26, 0.25, C.leather, 0, 0.1, 0);
-  addColoredBox(pelvisParts, 0.075, 0.06, 0.025, C.brass, 0, 0.1, 0.135);
-  addColoredBox(pelvisParts, 0.045, 0.03, 0.032, 0x302417, 0, 0.1, 0.15);
-  // tassets / hip protection
-  addTaperedBox(pelvisParts, 0.13, 0.1, 0.22, 0.035, 0.03, C.leatherDark, -0.14, -0.13, 0.105, 0.08, 0, 0.08);
-  addTaperedBox(pelvisParts, 0.13, 0.1, 0.22, 0.035, 0.03, C.leatherDark, 0.14, -0.13, 0.105, 0.06, 0, -0.08);
-  addPlate(pelvisParts, 0.13, 0.13, 0.025, C.steelDark, -0.15, -0.05, 0.14, 0.02, 0, 0.25);
-  addPlate(pelvisParts, 0.13, 0.13, 0.025, C.steelDark, 0.15, -0.05, 0.14, 0.02, 0, -0.25);
-  addRivet(pelvisParts, -0.15, -0.01, 0.16);
-  addRivet(pelvisParts, 0.15, -0.01, 0.16);
-  // belt loops and rear strap
-  addColoredBox(pelvisParts, 0.055, 0.12, 0.035, C.leatherLight, -0.1, 0.06, 0.13);
-  addColoredBox(pelvisParts, 0.055, 0.12, 0.035, C.leatherLight, 0.1, 0.06, 0.13);
-  addColoredBox(pelvisParts, 0.3, 0.06, 0.025, C.leatherDark, 0, 0.06, -0.13);
-  addMesh(hips, mergeColored(pelvisParts));
+  const hipCloth: THREE.BufferGeometry[] = [];
+  const hipLeather: THREE.BufferGeometry[] = [];
+  const hipArmor: THREE.BufferGeometry[] = [];
+  hipCloth.push(
+    createLoft(
+      [
+        tuneRing({ y: -0.14, width: 0.31, depth: 0.24, z: 0 }),
+        tuneRing({ y: -0.02, width: 0.34, depth: 0.26, z: 0 }),
+        tuneRing({ y: 0.09, width: 0.35, depth: 0.265, z: 0 }),
+      ],
+      { color: C.clothDark, segments: 12, uvScale: [2, 1] },
+    ),
+  );
+  // Thick waist belt.
+  hipLeather.push(
+    createLoft(
+      [
+        tuneRing({ y: 0.055, width: 0.375, depth: 0.29 }),
+        tuneRing({ y: 0.115, width: 0.38, depth: 0.295 }),
+      ],
+      { color: C.leather, segments: 12, capTop: false, capBottom: false, uvScale: [3, 1] },
+    ),
+  );
+  for (const side of [-1, 1] as const) {
+    const tasset = createShell(
+      [
+        tuneRing({ y: 0.02, width: 0.36, depth: 0.29 }),
+        tuneRing({ y: -0.11, width: 0.35, depth: 0.28 }),
+        tuneRing({ y: -0.21, width: 0.31, depth: 0.255 }),
+      ],
+      Math.PI * 0.5 + side * 0.52 - 0.22,
+      Math.PI * 0.5 + side * 0.52 + 0.22,
+      0.012,
+      { color: side < 0 ? C.steelDark : C.steel, segments: 4, uvScale: [1, 1] },
+    );
+    hipArmor.push(tasset);
+  }
+  // Central codpiece plate.
+  const cod = createDome(0.16, 0.14, 0.09, 6, 3, C.steelDark, 0.16);
+  cod.rotateX(Math.PI * 0.52);
+  cod.translate(0, -0.055, 0.135);
+  hipArmor.push(cod);
+  // Small brass buckle.
+  const buckle = new THREE.CylinderGeometry(0.045, 0.045, 0.018, 8);
+  buckle.rotateX(Math.PI * 0.5);
+  buckle.translate(0, 0.085, 0.165);
+  const buckleColors = new Float32Array(buckle.getAttribute('position').count * 3);
+  const bc = new THREE.Color(C.brass);
+  for (let v = 0; v < buckleColors.length; v += 3) {
+    buckleColors[v] = bc.r;
+    buckleColors[v + 1] = bc.g;
+    buckleColors[v + 2] = bc.b;
+  }
+  buckle.setAttribute('color', new THREE.BufferAttribute(buckleColors, 3));
+  hipArmor.push(buckle);
+
+  attach(hips, hipCloth, materials.cloth);
+  attach(hips, hipLeather, materials.leather);
+  attach(hips, hipArmor, materials.armor);
 
   // ------------------------------------------------------------------
-  // Spine + abdomen
+  // Spine and abdomen
   // ------------------------------------------------------------------
   const spine = new THREE.Group();
   spine.position.set(0, 0.065, 0);
   hips.add(spine);
-  const abdomenParts: THREE.BufferGeometry[] = [];
-  addTaperedBox(abdomenParts, 0.35, 0.29, 0.19, 0.22, 0.2, C.clothDark, 0, 0.09, 0);
-  // overlapping abdominal lames
+  const abdomenCloth: THREE.BufferGeometry[] = [];
+  const abdomenArmor: THREE.BufferGeometry[] = [];
+  const abdomenLeather: THREE.BufferGeometry[] = [];
+  abdomenCloth.push(
+    createLoft(
+      [
+        tuneRing({ y: -0.02, width: 0.3, depth: 0.22, z: 0 }),
+        tuneRing({ y: 0.09, width: 0.325, depth: 0.235, z: 0 }),
+        tuneRing({ y: 0.19, width: 0.35, depth: 0.245, z: 0 }),
+      ],
+      { color: C.cloth, segments: 12, uvScale: [2, 1] },
+    ),
+  );
+  // Overlapping abdominal lames, curved around the belly.
   for (let i = 0; i < 3; i++) {
-    const w = 0.27 - i * 0.025;
-    addTaperedBox(abdomenParts, w, w - 0.01, 0.055, 0.028, 0.024, i === 0 ? C.steelDark : C.steel, 0, 0.01 + i * 0.058, 0.115, 0.02, 0, 0);
+    const width = 0.29 - i * 0.018;
+    abdomenArmor.push(
+      createShell(
+        [
+          tuneRing({ y: 0.02 + i * 0.052, width, depth: 0.225, z: 0 }),
+          tuneRing({ y: 0.062 + i * 0.052, width: width - 0.008, depth: 0.23, z: 0 }),
+        ],
+        Math.PI * 0.5 - 0.95,
+        Math.PI * 0.5 + 0.95,
+        0.01,
+        { color: i === 0 ? C.steelDark : C.steel, segments: 9, uvScale: [2, 1] },
+      ),
+    );
   }
-  addColoredBox(abdomenParts, 0.31, 0.055, 0.02, C.leather, 0, 0.0, 0.12);
-  addColoredBox(abdomenParts, 0.08, 0.045, 0.025, C.brass, 0, 0.0, 0.135);
-  addColoredBox(abdomenParts, 0.31, 0.06, 0.025, C.leatherDark, 0, 0.17, 0.11);
-  addColoredBox(abdomenParts, 0.3, 0.08, 0.03, C.leather, 0, 0.1, -0.11);
-  addMesh(spine, mergeColored(abdomenParts));
+  abdomenLeather.push(
+    createLoft(
+      [
+        tuneRing({ y: -0.005, width: 0.325, depth: 0.25 }),
+        tuneRing({ y: 0.04, width: 0.32, depth: 0.248 }),
+      ],
+      { color: C.leatherDark, segments: 12, capTop: false, capBottom: false, uvScale: [3, 1] },
+    ),
+  );
+  attach(spine, abdomenCloth, materials.cloth);
+  attach(spine, abdomenArmor, materials.armor);
+  attach(spine, abdomenLeather, materials.leather);
 
   // ------------------------------------------------------------------
-  // Chest
+  // Chest and armour
   // ------------------------------------------------------------------
   const chest = new THREE.Group();
   chest.position.set(0, 0.18, 0);
   spine.add(chest);
-  const chestParts: THREE.BufferGeometry[] = [];
-  addTaperedBox(chestParts, 0.48, 0.32, 0.32, 0.27, 0.23, C.cloth, 0, 0.15, 0);
-  // main breastplate shell
-  addTaperedBox(chestParts, 0.46, 0.31, 0.29, 0.055, 0.045, C.steelDark, 0, 0.16, 0.125);
-  addTaperedBox(chestParts, 0.42, 0.29, 0.24, 0.04, 0.035, C.steel, 0, 0.17, 0.15);
-  addColoredBox(chestParts, 0.18, 0.24, 0.035, C.steelLight, 0, 0.17, 0.165);
-  addColoredBox(chestParts, 0.05, 0.2, 0.04, 0x30383f, 0, 0.17, 0.18);
-  addColoredBox(chestParts, 0.085, 0.045, 0.045, C.brass, 0, 0.29, 0.18);
-  // collar / gorget
-  addTaperedBox(chestParts, 0.3, 0.37, 0.1, 0.25, 0.3, C.steelDark, 0, 0.34, 0.015);
-  addTaperedBox(chestParts, 0.22, 0.28, 0.055, 0.22, 0.25, C.steel, 0, 0.39, 0.02);
-  // back plate and straps
-  addTaperedBox(chestParts, 0.42, 0.31, 0.25, 0.045, 0.04, C.steelDark, 0, 0.16, -0.14);
-  addColoredBox(chestParts, 0.3, 0.04, 0.02, C.steelLight, 0, 0.27, -0.17);
-  addColoredBox(chestParts, 0.07, 0.45, 0.025, C.leather, -0.14, 0.18, -0.17, 0, 0, -0.38);
-  addColoredBox(chestParts, 0.07, 0.38, 0.025, C.leatherDark, 0.15, 0.2, -0.17, 0, 0, 0.38);
-  addColoredBox(chestParts, 0.09, 0.06, 0.03, C.brass, 0, 0.22, 0.195);
+  const chestCloth: THREE.BufferGeometry[] = [];
+  const chestArmor: THREE.BufferGeometry[] = [];
+  const chestLeather: THREE.BufferGeometry[] = [];
+  chestCloth.push(
+    createLoft(
+      [
+        tuneRing({ y: -0.03, width: 0.33, depth: 0.24, z: 0 }),
+        tuneRing({ y: 0.1, width: 0.4, depth: 0.26, z: 0 }),
+        tuneRing({ y: 0.23, width: 0.43, depth: 0.265, z: 0 }),
+        tuneRing({ y: 0.32, width: 0.37, depth: 0.235, z: 0 }),
+      ],
+      { color: C.cloth, segments: 12, uvScale: [2, 1], shade: 0.08 },
+    ),
+  );
+  // Front breastplate: a real curved shell with a rim.
+  chestArmor.push(
+    createShell(
+      [
+        tuneRing({ y: 0.0, width: 0.35, depth: 0.25, z: 0 }),
+        tuneRing({ y: 0.09, width: 0.41, depth: 0.275, z: 0 }),
+        tuneRing({ y: 0.2, width: 0.44, depth: 0.28, z: 0 }),
+        tuneRing({ y: 0.305, width: 0.39, depth: 0.25, z: 0 }),
+        tuneRing({ y: 0.345, width: 0.32, depth: 0.22, z: 0 }),
+      ],
+      Math.PI * 0.5 - 1.18,
+      Math.PI * 0.5 + 1.18,
+      0.018,
+      { color: C.steel, segments: 12, uvScale: [2, 1], shade: 0.14 },
+    ),
+  );
+  // Back plate, slightly narrower.
+  chestArmor.push(
+    createShell(
+      [
+        tuneRing({ y: 0.02, width: 0.34, depth: 0.24, z: 0 }),
+        tuneRing({ y: 0.12, width: 0.39, depth: 0.26, z: 0 }),
+        tuneRing({ y: 0.26, width: 0.4, depth: 0.255, z: 0 }),
+        tuneRing({ y: 0.33, width: 0.3, depth: 0.21, z: 0 }),
+      ],
+      -Math.PI * 0.5 - 1.08,
+      -Math.PI * 0.5 + 1.08,
+      0.014,
+      { color: C.steelDark, segments: 10, uvScale: [2, 1], shade: 0.1 },
+    ),
+  );
+  // Raised central plastron catches a hard highlight and breaks the cuirass
+  // into readable planes instead of one dark slab.
+  chestArmor.push(
+    createShell(
+      [
+        tuneRing({ y: 0.055, width: 0.27, depth: 0.278, z: 0.012 }),
+        tuneRing({ y: 0.14, width: 0.31, depth: 0.292, z: 0.012 }),
+        tuneRing({ y: 0.235, width: 0.3, depth: 0.285, z: 0.012 }),
+        tuneRing({ y: 0.305, width: 0.23, depth: 0.258, z: 0.012 }),
+      ],
+      Math.PI * 0.5 - 0.62,
+      Math.PI * 0.5 + 0.62,
+      0.007,
+      { color: C.steelLight, segments: 8, uvScale: [1.5, 1], shade: 0.2 },
+    ),
+  );
+  // Raised chest ridge and brass rivets along the collar.
+  chestArmor.push(
+    createShell(
+      [
+        tuneRing({ y: 0.21, width: 0.12, depth: 0.304, z: 0.012 }),
+        tuneRing({ y: 0.3, width: 0.1, depth: 0.29, z: 0.012 }),
+      ],
+      Math.PI * 0.5 - 0.18,
+      Math.PI * 0.5 + 0.18,
+      0.006,
+      { color: C.steelDark, segments: 3, uvScale: [1, 1] },
+    ),
+  );
+  // Gorget / high collar.
+  chestArmor.push(
+    createLoft(
+      [
+        tuneRing({ y: 0.33, width: 0.25, depth: 0.2, z: 0.0 }),
+        tuneRing({ y: 0.39, width: 0.21, depth: 0.175, z: 0.0 }),
+        tuneRing({ y: 0.415, width: 0.24, depth: 0.195, z: 0.0 }),
+      ],
+      { color: C.steelDark, segments: 10, capTop: false, capBottom: false, uvScale: [3, 1] },
+    ),
+  );
+  // Leather harness crossing the breastplate.
+  const strapPath = [
+    new THREE.Vector3(-0.16, 0.34, 0.19),
+    new THREE.Vector3(-0.08, 0.25, 0.26),
+    new THREE.Vector3(0.02, 0.15, 0.29),
+    new THREE.Vector3(0.12, 0.06, 0.25),
+  ];
+  const strap = createHairLock(strapPath, [0.06, 0.06, 0.055, 0.045], 0.012, C.leatherDark, new THREE.Vector3(0, 0.18, 0), 0.08);
+  chestLeather.push(strap);
+  const strap2 = createHairLock(
+    [
+      new THREE.Vector3(0.17, 0.33, 0.17),
+      new THREE.Vector3(0.11, 0.22, 0.25),
+      new THREE.Vector3(0.04, 0.12, 0.28),
+      new THREE.Vector3(-0.02, 0.04, 0.24),
+    ],
+    [0.045, 0.045, 0.04, 0.032],
+    0.011,
+    C.leather,
+    new THREE.Vector3(0, 0.18, 0),
+    0.08,
+  );
+  chestLeather.push(strap2);
+  // Collar studs.
   for (let i = 0; i < 5; i++) {
-    addRivet(chestParts, -0.16 + i * 0.08, 0.34, 0.17, 0.011, C.brass);
+    const stud = new THREE.CylinderGeometry(0.012, 0.012, 0.012, 5);
+    stud.rotateX(Math.PI * 0.5);
+    const a = Math.PI * 0.5 - 0.8 + i * 0.4;
+    stud.translate(Math.cos(a) * 0.19, 0.345, Math.sin(a) * 0.155);
+    const colors = new Float32Array(stud.getAttribute('position').count * 3);
+    const sc = new THREE.Color(C.brass);
+    for (let v = 0; v < colors.length; v += 3) {
+      colors[v] = sc.r;
+      colors[v + 1] = sc.g;
+      colors[v + 2] = sc.b;
+    }
+    stud.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    chestArmor.push(stud);
   }
-  // leather harness crossing the breastplate
-  addColoredBox(chestParts, 0.065, 0.36, 0.022, C.leatherDark, -0.12, 0.16, 0.19, 0, 0, -0.36);
-  addColoredBox(chestParts, 0.06, 0.3, 0.02, C.leather, 0.14, 0.16, 0.188, 0, 0, 0.4);
-  addColoredBox(chestParts, 0.07, 0.05, 0.03, C.brass, 0.06, 0.28, 0.2, 0, 0, 0.2);
-  addColoredBox(chestParts, 0.65, 0.1, 0.33, C.leather, 0, 0.04, 0); // low chest belt
-  addMesh(chest, mergeColored(chestParts));
+  attach(chest, chestCloth, materials.cloth);
+  attach(chest, chestArmor, materials.armor);
+  attach(chest, chestLeather, materials.leather);
 
   // ------------------------------------------------------------------
   // Neck and head
@@ -283,106 +665,132 @@ export function createGutsModel(): GutsRig {
   const neck = new THREE.Group();
   neck.position.set(0, 0.36, 0);
   chest.add(neck);
-  const neckParts: THREE.BufferGeometry[] = [];
-  addColoredCylinder(neckParts, 0.055, 0.07, 0.13, 6, C.skinShadow, 0, 0.02, 0);
-  addColoredCylinder(neckParts, 0.08, 0.075, 0.06, 6, C.leatherDark, 0, -0.015, 0);
-  addMesh(neck, mergeColored(neckParts));
+  const neckSkin: THREE.BufferGeometry[] = [];
+  const neckLeather: THREE.BufferGeometry[] = [];
+  neckSkin.push(
+    createLoft(
+      [
+        tuneRing({ y: -0.02, width: 0.12, depth: 0.11, z: 0 }),
+        tuneRing({ y: 0.07, width: 0.095, depth: 0.09, z: 0.005 }),
+      ],
+      { color: C.skinShadow, segments: 8, uvScale: [1, 1] },
+    ),
+  );
+  neckLeather.push(
+    createLoft(
+      [
+        tuneRing({ y: -0.045, width: 0.18, depth: 0.17, z: 0 }),
+        tuneRing({ y: 0.005, width: 0.16, depth: 0.15, z: 0 }),
+      ],
+      { color: C.leatherDark, segments: 10, capTop: false, capBottom: false, uvScale: [2, 1] },
+    ),
+  );
+  attach(neck, neckSkin, materials.skin);
+  attach(neck, neckLeather, materials.leather);
 
   const head = new THREE.Group();
   head.position.set(0, 0.075, 0);
   neck.add(head);
-  const headParts: THREE.BufferGeometry[] = [];
-  // cranium / forehead — broad and masculine
-  addTaperedBox(headParts, 0.205, 0.175, 0.24, 0.21, 0.19, C.skin, 0, 0.115, 0.012);
-  // wide jaw and chin
-  addTaperedBox(headParts, 0.18, 0.125, 0.1, 0.17, 0.12, C.skin, 0, 0.0, 0.02);
-  addColoredBox(headParts, 0.115, 0.045, 0.07, C.skinShadow, 0, -0.045, 0.078);
-  // high cheekbones and jaw corners
-  addTaperedBox(headParts, 0.06, 0.035, 0.085, 0.045, 0.035, C.skinShadow, -0.095, 0.05, 0.058, 0, 0.17, -0.18);
-  addTaperedBox(headParts, 0.06, 0.035, 0.085, 0.045, 0.035, C.skinShadow, 0.095, 0.05, 0.058, 0, -0.17, 0.18);
-  addTaperedBox(headParts, 0.055, 0.045, 0.1, 0.06, 0.055, C.skin, -0.082, -0.01, 0.055, 0, 0.08, 0.12);
-  addTaperedBox(headParts, 0.055, 0.045, 0.1, 0.06, 0.055, C.skin, 0.082, -0.01, 0.055, 0, -0.08, -0.12);
-  // nose bridge and tip
-  addTaperedBox(headParts, 0.045, 0.06, 0.1, 0.06, 0.085, C.skinLight, 0, 0.1, 0.118, -0.16, 0, 0);
-  addColoredBox(headParts, 0.065, 0.04, 0.055, C.skinShadow, 0, 0.05, 0.125);
-  addColoredBox(headParts, 0.022, 0.012, 0.014, 0x3b241c, -0.026, 0.048, 0.145);
-  addColoredBox(headParts, 0.022, 0.012, 0.014, 0x3b241c, 0.026, 0.048, 0.145);
-  // brow ridge sits behind the face-feature plane so it cannot form a visor.
-  addColoredBox(headParts, 0.19, 0.032, 0.03, C.skinShadow, 0, 0.185, 0.098, -0.06, 0, 0);
-  // ears
-  addColoredBox(headParts, 0.032, 0.085, 0.06, C.skinShadow, -0.112, 0.11, 0.0);
-  addColoredBox(headParts, 0.032, 0.085, 0.06, C.skinShadow, 0.112, 0.11, 0.0);
-  addColoredBox(headParts, 0.016, 0.05, 0.03, 0x6c4938, -0.116, 0.11, 0.025);
-  addColoredBox(headParts, 0.016, 0.05, 0.03, 0x6c4938, 0.116, 0.11, 0.025);
-  // temple and cheek shading planes
-  addColoredBox(headParts, 0.05, 0.065, 0.01, 0x8b6651, -0.078, 0.015, 0.108, 0.05, 0, 0.2);
-  addColoredBox(headParts, 0.05, 0.065, 0.01, 0x8b6651, 0.078, 0.015, 0.108, 0.05, 0, -0.2);
-
-  // Built-in facial features: recessed sockets, narrow eyes, angry brows and
-  // a hard mouth. Keeping them as geometry avoids the flat "mask" read a
-  // front-facing face plane gives under moonlight.
-  addColoredBox(headParts, 0.05, 0.024, 0.014, 0x82604a, -0.046, 0.136, 0.116);
-  addColoredBox(headParts, 0.05, 0.024, 0.014, 0x82604a, 0.046, 0.136, 0.116);
-  addColoredBox(headParts, 0.034, 0.015, 0.012, 0xd8c3a6, -0.045, 0.136, 0.124);
-  addColoredBox(headParts, 0.034, 0.015, 0.012, 0xd8c3a6, 0.045, 0.136, 0.124);
-  addColoredBox(headParts, 0.014, 0.015, 0.008, 0x4a3022, -0.044, 0.136, 0.132);
-  addColoredBox(headParts, 0.014, 0.015, 0.008, 0x4a3022, 0.044, 0.136, 0.132);
-  addColoredBox(headParts, 0.007, 0.011, 0.005, C.eye, -0.043, 0.136, 0.137);
-  addColoredBox(headParts, 0.007, 0.011, 0.005, C.eye, 0.043, 0.136, 0.137);
-  addColoredBox(headParts, 0.04, 0.005, 0.006, 0x3b291f, -0.045, 0.146, 0.129);
-  addColoredBox(headParts, 0.04, 0.005, 0.006, 0x3b291f, 0.045, 0.146, 0.129);
-  // heavy angled brows
-  addColoredBox(headParts, 0.066, 0.015, 0.014, 0x241c17, -0.047, 0.168, 0.121, 0, 0, -0.2);
-  addColoredBox(headParts, 0.066, 0.015, 0.014, 0x241c17, 0.047, 0.168, 0.121, 0, 0, 0.2);
-  // mouth and lower lip, set back onto the jaw
-  addColoredBox(headParts, 0.056, 0.007, 0.008, C.mouth, 0, 0.03, 0.102);
-  addColoredBox(headParts, 0.044, 0.009, 0.006, 0x9a6a51, 0, 0.019, 0.1);
-  addColoredBox(headParts, 0.03, 0.007, 0.006, 0x6c4736, 0, 0.007, 0.093);
-  // pale diagonal nose scar with a shadowed edge
-  addColoredBox(headParts, 0.009, 0.078, 0.007, C.scar, -0.008, 0.128, 0.136, 0, 0, -0.34);
-  addColoredBox(headParts, 0.005, 0.062, 0.005, 0x8c5742, 0.001, 0.128, 0.14, 0, 0, -0.34);
-
-  addMesh(head, mergeColored(headParts));
-
-  // Spiky, irregular black hair silhouette: a low angular cap, chunky wedge
-  // locks around the crown, and a fringe that leaves the eyes readable.
-  const hairParts: THREE.BufferGeometry[] = [];
-  addTaperedBox(hairParts, 0.215, 0.205, 0.11, 0.225, 0.21, C.hair, 0, 0.25, -0.005);
-  addTaperedBox(hairParts, 0.19, 0.22, 0.15, 0.08, 0.12, C.hair, 0, 0.16, -0.085, 0.15, 0, 0);
-  addTaperedBox(hairParts, 0.065, 0.05, 0.13, 0.085, 0.075, C.hair, -0.1, 0.16, -0.015, 0, 0, 0.32);
-  addTaperedBox(hairParts, 0.065, 0.05, 0.13, 0.085, 0.075, C.hair, 0.1, 0.16, -0.015, 0, 0, -0.32);
-  addColoredBox(hairParts, 0.175, 0.05, 0.06, C.hairHi, 0.0, 0.215, 0.085, 0.22, 0, 0.08);
-  addColoredBox(hairParts, 0.055, 0.11, 0.055, C.hair, -0.095, 0.19, 0.06, 0, 0, 0.32);
-  addColoredBox(hairParts, 0.055, 0.1, 0.055, C.hair, 0.095, 0.195, 0.055, 0, 0, -0.32);
-  // broad jagged wedges around the crown
-  const wedges: Array<[number, number, number, number, number, number, number, number]> = [
-    [-0.075, 0.31, 0.035, 0.075, 0.18, -0.32, 0.18, 0.0],
-    [-0.035, 0.335, 0.035, 0.085, 0.2, -0.18, 0.05, 0.15],
-    [0.015, 0.345, 0.02, 0.09, 0.22, -0.04, 0.05, -0.1],
-    [0.065, 0.33, 0.005, 0.08, 0.19, 0.22, 0.16, -0.15],
-    [0.105, 0.3, -0.025, 0.07, 0.17, 0.48, 0.2, -0.35],
-    [-0.11, 0.285, -0.03, 0.07, 0.18, -0.52, 0.15, 0.3],
-    [-0.075, 0.29, -0.1, 0.08, 0.19, -0.4, 0.7, 0.1],
-    [0.0, 0.315, -0.11, 0.09, 0.21, 0.02, 0.85, 0.0],
-    [0.075, 0.29, -0.1, 0.08, 0.18, 0.4, 0.7, -0.1],
-    [-0.12, 0.235, 0.07, 0.06, 0.12, -0.35, 0.2, -0.7],
-    [0.12, 0.24, 0.065, 0.055, 0.11, 0.3, 0.15, 0.7],
-  ];
-  for (let i = 0; i < wedges.length; i++) {
-    const [x, y, z, w, h, rx, ry, rz] = wedges[i];
-    addTaperedBox(hairParts, 0.015, w, h, 0.03, 0.06, i % 3 === 0 ? C.hairHi : C.hair, x, y, z, rx, ry, rz);
+  const headMesh = new THREE.Mesh(createHeadSolid(), materials.face);
+  headMesh.name = 'HeadSkin';
+  headMesh.castShadow = false;
+  head.add(headMesh);
+  const noseParts: THREE.BufferGeometry[] = [];
+  createNose(noseParts);
+  const noseMesh = new THREE.Mesh(mergeCharacterParts(noseParts), materials.skin);
+  head.add(noseMesh);
+  const earParts: THREE.BufferGeometry[] = [];
+  createEar(-1, earParts);
+  createEar(1, earParts);
+  const earMesh = new THREE.Mesh(mergeCharacterParts(earParts), materials.skin);
+  head.add(earMesh);
+  // Nostrils and the shadow under the nose tip break up the low-poly wedge.
+  cachedNostril ??= new THREE.MeshBasicMaterial({ color: 0x3a221a });
+  const nostrilMat = cachedNostril;
+  for (const side of [-1, 1]) {
+    const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.009, 5, 3), nostrilMat);
+    nostril.scale.set(1.25, 0.6, 0.7);
+    nostril.position.set(side * 0.022, 0.057, 0.15);
+    head.add(nostril);
   }
-  // narrow side locks framing the temples
-  addTaperedBox(hairParts, 0.025, 0.045, 0.16, 0.03, 0.04, C.hair, -0.085, 0.17, 0.092, -0.2, 0, -0.3);
-  addTaperedBox(hairParts, 0.025, 0.04, 0.14, 0.03, 0.04, C.hairHi, 0.06, 0.19, 0.1, -0.18, 0, 0.2);
-  addTaperedBox(hairParts, 0.02, 0.035, 0.1, 0.03, 0.035, C.hair, -0.02, 0.215, 0.1, -0.3, 0, 0.1);
-  addMesh(head, mergeColored(hairParts));
+  // Hair: a shaped cap plus directional ribbon locks.
+  const hairParts: THREE.BufferGeometry[] = [];
+  const cap = createDome(0.196, 0.14, 0.208, 14, 5, C.hair, 0.2);
+  cap.translate(0, 0.158, 0.008);
+  hairParts.push(cap);
+  const center = new THREE.Vector3(0, 0.13, 0.0);
+  const lock = (
+    pts: Array<[number, number, number]>,
+    widths: number[],
+    color = C.hair,
+  ): void => {
+    hairParts.push(
+      createHairLock(
+        pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
+        widths,
+        0.017,
+        color,
+        center,
+        0.18,
+      ),
+    );
+  };
+  // Fringe: short, sharp locks swept across the forehead. They stop above the
+  // brows so the eyes and scar stay readable at gameplay distance.
+  lock([[-0.065, 0.205, 0.115], [-0.085, 0.182, 0.14], [-0.1, 0.162, 0.148], [-0.115, 0.146, 0.142]], [0.05, 0.044, 0.028, 0.006]);
+  lock([[-0.02, 0.222, 0.12], [-0.04, 0.198, 0.15], [-0.052, 0.172, 0.157], [-0.06, 0.152, 0.15]], [0.046, 0.04, 0.026, 0.005]);
+  lock([[0.03, 0.226, 0.12], [0.015, 0.205, 0.153], [0.002, 0.185, 0.16], [-0.006, 0.167, 0.152]], [0.042, 0.036, 0.022, 0.005]);
+  lock([[0.075, 0.212, 0.112], [0.065, 0.194, 0.145], [0.052, 0.175, 0.153], [0.042, 0.158, 0.145]], [0.045, 0.038, 0.024, 0.005]);
+  lock([[0.105, 0.19, 0.085], [0.108, 0.16, 0.115], [0.105, 0.125, 0.12], [0.092, 0.092, 0.11]], [0.04, 0.036, 0.024, 0.005]);
+  // Sideburns and temple locks.
+  lock([[-0.09, 0.175, 0.06], [-0.102, 0.135, 0.065], [-0.104, 0.085, 0.06], [-0.096, 0.045, 0.055]], [0.03, 0.027, 0.019, 0.004]);
+  lock([[0.09, 0.175, 0.06], [0.102, 0.135, 0.065], [0.104, 0.085, 0.06], [0.096, 0.045, 0.055]], [0.03, 0.027, 0.019, 0.004]);
+  // Crown spikes, swept up and back.
+  const crownLocks: Array<[number, number, number, number, number, number]> = [
+    [-0.08, 0.235, 0.02, -0.12, 0.3, -0.05],
+    [-0.05, 0.255, 0.005, -0.08, 0.325, -0.07],
+    [-0.015, 0.265, -0.01, -0.02, 0.335, -0.1],
+    [0.03, 0.262, -0.015, 0.045, 0.33, -0.1],
+    [0.07, 0.245, -0.02, 0.1, 0.31, -0.08],
+    [0.105, 0.22, -0.02, 0.14, 0.285, -0.07],
+    [-0.115, 0.205, -0.025, -0.155, 0.265, -0.08],
+  ];
+  for (const [bx, by, bz, tx, ty, tz] of crownLocks) {
+    const mx = (bx + tx) * 0.5 + (bx < 0 ? -0.01 : 0.01);
+    const my = (by + ty) * 0.5;
+    const mz = (bz + tz) * 0.5;
+    lock(
+      [
+        [bx, by, bz],
+        [mx, my, mz],
+        [tx, ty, tz],
+        [tx * 1.08, ty + (ty - my) * 0.35, tz - 0.01],
+      ],
+      [0.052, 0.042, 0.024, 0.004],
+    );
+  }
+  // Back locks covering the nape.
+  for (let i = 0; i < 5; i++) {
+    const x = -0.1 + i * 0.05;
+    lock(
+      [
+        [x, 0.185, -0.125],
+        [x * 1.08, 0.13, -0.165],
+        [x * 1.14, 0.075, -0.175],
+        [x * 1.18, 0.025, -0.16],
+      ],
+      [0.044, 0.037, 0.024, 0.004],
+      i % 2 === 0 ? C.hair : 0x24201c,
+    );
+  }
+  const hairMesh = attach(head, hairParts, materials.hair);
+  if (hairMesh) hairMesh.name = 'Hair';
 
   // ------------------------------------------------------------------
   // Arms
   // ------------------------------------------------------------------
-  const armUpperLength = 0.35;
-  const armLowerLength = 0.32;
+  const armUpperLength = 0.34;
+  const armLowerLength = 0.31;
 
   function buildArm(side: -1 | 1): {
     shoulder: THREE.Group;
@@ -391,61 +799,101 @@ export function createGutsModel(): GutsRig {
     hand: THREE.Group;
   } {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.24, 0.31, 0);
+    shoulder.position.set(side * 0.245, 0.3, 0);
     chest.add(shoulder);
 
-    const upperParts: THREE.BufferGeometry[] = [];
-    // layered shoulder socket inside the pauldron
-    addLimb(upperParts, 0.072, 0.098, 0.35, 6, C.skin, side * 0.0, -0.17, 0, 0, 0, side * -0.06, 0.82);
-    addColoredBox(upperParts, 0.14, 0.13, 0.16, C.clothDark, side * 0.01, -0.06, 0);
-    addTaperedBox(upperParts, 0.185, 0.145, 0.21, 0.19, 0.17, C.skin, side * 0.02, -0.22, 0, 0, 0, side * -0.03);
-    addColoredCylinder(upperParts, 0.09, 0.088, 0.045, 6, C.leather, side * 0.02, -0.16, 0, 0, 0, side * -0.04);
-    addColoredBox(upperParts, 0.045, 0.065, 0.055, C.brass, side * 0.09, -0.18, 0.015, 0, 0, side * 0.1);
-    addMesh(shoulder, mergeColored(upperParts));
+    const upperSkin: THREE.BufferGeometry[] = [];
+    const upperLeather: THREE.BufferGeometry[] = [];
+    upperSkin.push(
+      createLoft(
+        [
+          tuneRing({ y: 0.02, width: 0.145, depth: 0.145, z: 0 }),
+          tuneRing({ y: -0.09, width: 0.175, depth: 0.165, z: 0 }),
+          tuneRing({ y: -0.2, width: 0.16, depth: 0.145, z: 0 }),
+          tuneRing({ y: -0.3, width: 0.11, depth: 0.11, z: 0 }),
+          tuneRing({ y: -0.35, width: 0.095, depth: 0.095, z: 0 }),
+        ],
+        { color: C.skin, segments: 8, uvScale: [1, 1], shade: 0.12 },
+      ),
+    );
+    // Leather armband around the bicep.
+    upperLeather.push(
+      createLoft(
+        [
+          tuneRing({ y: -0.135, width: 0.17, depth: 0.16 }),
+          tuneRing({ y: -0.09, width: 0.17, depth: 0.16 }),
+        ],
+        { color: C.leatherDark, segments: 8, capTop: false, capBottom: false, uvScale: [2, 1] },
+      ),
+    );
+    attach(shoulder, upperSkin, materials.skin);
+    attach(shoulder, upperLeather, materials.leather);
 
     const elbow = new THREE.Group();
-    elbow.position.set(side * 0.015, -armUpperLength, 0);
+    elbow.position.set(side * 0.005, -armUpperLength, 0);
     shoulder.add(elbow);
 
-    const lowerParts: THREE.BufferGeometry[] = [];
-    addLimb(lowerParts, 0.064, 0.052, 0.27, 6, C.skinShadow, 0, -0.15, 0, 0, 0, 0, 0.86);
-    // steel bracer plates around the forearm
-    addTaperedBox(lowerParts, 0.135, 0.1, 0.22, 0.155, 0.12, C.steelDark, 0, -0.16, 0);
-    addPlate(lowerParts, 0.115, 0.12, 0.02, C.steel, 0, -0.115, 0.074, 0.02, 0, 0);
-    addPlate(lowerParts, 0.1, 0.1, 0.02, C.steelLight, 0, -0.235, 0.068, -0.06, 0, 0);
-    addColoredBox(lowerParts, 0.125, 0.036, 0.135, C.leather, 0, -0.06, 0);
-    addColoredBox(lowerParts, 0.118, 0.03, 0.125, C.leatherDark, 0, -0.29, 0);
-    addRivet(lowerParts, -0.058, -0.13, 0.078, 0.012, C.brass);
-    addRivet(lowerParts, 0.058, -0.13, 0.078, 0.012, C.brass);
-    addMesh(elbow, mergeColored(lowerParts));
+    const lowerSkin: THREE.BufferGeometry[] = [];
+    const lowerLeather: THREE.BufferGeometry[] = [];
+    const lowerArmor: THREE.BufferGeometry[] = [];
+    lowerSkin.push(
+      createLoft(
+        [
+          tuneRing({ y: 0.01, width: 0.095, depth: 0.095 }),
+          tuneRing({ y: -0.1, width: 0.115, depth: 0.11 }),
+          tuneRing({ y: -0.21, width: 0.085, depth: 0.085 }),
+          tuneRing({ y: -0.3, width: 0.072, depth: 0.072 }),
+        ],
+        { color: C.skinShadow, segments: 8, uvScale: [1, 1], shade: 0.08 },
+      ),
+    );
+    // Leather sleeve and steel bracer shell.
+    lowerLeather.push(
+      createLoft(
+        [
+          tuneRing({ y: -0.02, width: 0.125, depth: 0.12 }),
+          tuneRing({ y: -0.11, width: 0.14, depth: 0.135 }),
+          tuneRing({ y: -0.235, width: 0.118, depth: 0.115 }),
+          tuneRing({ y: -0.292, width: 0.105, depth: 0.1 }),
+        ],
+        { color: C.leather, segments: 8, capTop: false, capBottom: false, uvScale: [2, 1] },
+      ),
+    );
+    lowerArmor.push(
+      createShell(
+        [
+          tuneRing({ y: -0.08, width: 0.145, depth: 0.14 }),
+          tuneRing({ y: -0.18, width: 0.135, depth: 0.13 }),
+          tuneRing({ y: -0.27, width: 0.115, depth: 0.11 }),
+        ],
+        Math.PI * 0.5 - 0.85,
+        Math.PI * 0.5 + 0.85,
+        0.01,
+        { color: C.steelDark, segments: 7, uvScale: [2, 1], shade: 0.12 },
+      ),
+    );
+    // Forearm strap.
+    lowerLeather.push(
+      createLoft(
+        [
+          tuneRing({ y: -0.15, width: 0.145, depth: 0.14 }),
+          tuneRing({ y: -0.12, width: 0.145, depth: 0.14 }),
+        ],
+        { color: C.leatherDark, segments: 8, capTop: false, capBottom: false, uvScale: [2, 1] },
+      ),
+    );
+    attach(elbow, lowerSkin, materials.skin);
+    attach(elbow, lowerLeather, materials.leather);
+    attach(elbow, lowerArmor, materials.armor);
 
     const wrist = new THREE.Group();
     wrist.position.set(0, -armLowerLength, 0);
     elbow.add(wrist);
-
-    const handParts: THREE.BufferGeometry[] = [];
-    // compact gloved fist wrapped around a grip along local Y
-    addTaperedBox(handParts, 0.09, 0.105, 0.085, 0.09, 0.11, C.leatherDark, 0, 0.0, 0.005);
-    addColoredBox(handParts, 0.085, 0.035, 0.11, C.steelDark, 0, 0.02, 0.005);
-    // fingers wrapping down the handle
-    for (let i = 0; i < 4; i++) {
-      addColoredBox(
-        handParts,
-        0.02,
-        0.06,
-        0.035,
-        i % 2 === 0 ? C.skinShadow : C.skin,
-        side * (0.012 + i * 0.019),
-        -0.035,
-        0.045,
-        0.18,
-        0,
-        side * 0.12,
-      );
-    }
-    addColoredBox(handParts, 0.033, 0.045, 0.03, C.skinShadow, -side * 0.055, -0.01, 0.04, 0, 0, side * -0.6);
-    addColoredBox(handParts, 0.1, 0.022, 0.06, C.leather, 0, -0.055, -0.02);
-    addMesh(wrist, mergeColored(handParts));
+    const handLeather: THREE.BufferGeometry[] = [];
+    const handArmor: THREE.BufferGeometry[] = [];
+    createFist(side, [handLeather, handArmor]);
+    attach(wrist, handLeather, materials.leather);
+    attach(wrist, handArmor, materials.armor);
 
     const hand = new THREE.Group();
     hand.name = side < 0 ? 'LeftHandAnchor' : 'RightHandAnchor';
@@ -456,20 +904,46 @@ export function createGutsModel(): GutsRig {
   const leftArm = buildArm(-1);
   const rightArm = buildArm(1);
 
-  // Pauldrons are attached to the chest so the arm IK can move without
-  // rotating the entire shoulder plate into the neck.
   function buildPauldron(side: -1 | 1): THREE.Group {
     const pauldron = new THREE.Group();
-    pauldron.position.set(side * 0.265, 0.35, 0);
+    pauldron.position.set(side * 0.265, 0.325, 0);
     chest.add(pauldron);
-    const p: THREE.BufferGeometry[] = [];
-    addTaperedBox(p, 0.25, 0.3, 0.16, 0.26, 0.31, C.steelDark, side * 0.02, 0.0, 0, 0, 0, side * -0.18);
-    addTaperedBox(p, 0.28, 0.29, 0.09, 0.29, 0.3, C.steel, side * 0.04, 0.09, 0, 0, 0, side * -0.23);
-    addTaperedBox(p, 0.24, 0.26, 0.055, 0.27, 0.28, C.steelLight, side * 0.05, 0.15, 0, 0, 0, side * -0.28);
-    addColoredBox(p, 0.055, 0.04, 0.22, C.brass, side * 0.15, 0.09, 0.005, 0, 0, side * -0.25);
-    addRivet(p, side * 0.11, 0.14, 0.14, 0.012, C.brass);
-    addRivet(p, side * 0.11, 0.14, -0.14, 0.012, C.brass);
-    addMesh(pauldron, mergeColored(p));
+    const parts: THREE.BufferGeometry[] = [];
+    const dome = createDome(0.235, 0.14, 0.25, 10, 4, C.steel, 0.18);
+    dome.rotateZ(side * -0.16);
+    dome.rotateX(-0.08);
+    dome.translate(side * 0.015, 0.0, 0);
+    parts.push(dome);
+    // Two lower lames, curved around the shoulder.
+    for (let i = 0; i < 2; i++) {
+      const lame = createShell(
+        [
+          tuneRing({ y: -0.005 - i * 0.055, width: 0.235 + i * 0.012, depth: 0.245 + i * 0.01, z: 0 }),
+          tuneRing({ y: -0.05 - i * 0.055, width: 0.245 + i * 0.014, depth: 0.255 + i * 0.012, z: 0 }),
+        ],
+        Math.PI * 0.5 - 1.15,
+        Math.PI * 0.5 + 1.15,
+        0.009,
+        { color: i === 0 ? C.steelDark : C.steel, segments: 8, uvScale: [2, 1], shade: 0.1 },
+      );
+      lame.rotateZ(side * -0.18);
+      lame.translate(side * 0.01, 0, 0);
+      parts.push(lame);
+    }
+    // Brass edge trim.
+    const trim = createLoft(
+      [
+        tuneRing({ y: -0.108, width: 0.245, depth: 0.258, z: 0 }),
+        tuneRing({ y: -0.092, width: 0.248, depth: 0.26, z: 0 }),
+      ],
+      { color: C.brass, segments: 10, capTop: false, capBottom: false, uvScale: [3, 1] },
+    );
+    trim.rotateZ(side * -0.18);
+    trim.translate(side * 0.012, 0, 0);
+    parts.push(trim);
+    const mesh = new THREE.Mesh(mergeCharacterParts(parts), materials.armor);
+    mesh.castShadow = false;
+    pauldron.add(mesh);
     return pauldron;
   }
   const pauldronL = buildPauldron(-1);
@@ -478,90 +952,161 @@ export function createGutsModel(): GutsRig {
   // ------------------------------------------------------------------
   // Legs
   // ------------------------------------------------------------------
+  const legUpperLength = 0.45;
+  const legLowerLength = 0.36;
+
   function buildLeg(side: -1 | 1): {
     thigh: THREE.Group;
     knee: THREE.Group;
     ankle: THREE.Group;
   } {
     const thigh = new THREE.Group();
-    thigh.position.set(side * 0.115, -0.055, 0);
+    thigh.position.set(side * 0.115, -0.06, 0);
     hips.add(thigh);
-
-    const thighParts: THREE.BufferGeometry[] = [];
-    addLimb(thighParts, 0.105, 0.085, 0.4, 6, C.clothDark, 0, -0.22, 0, 0, 0, 0, 0.86);
-    addTaperedBox(thighParts, 0.17, 0.14, 0.32, 0.19, 0.16, C.cloth, 0, -0.22, 0.005);
-    addPlate(thighParts, 0.135, 0.16, 0.022, C.steelDark, 0, -0.15, 0.095, -0.08, 0, 0);
-    addColoredBox(thighParts, 0.16, 0.04, 0.17, C.leather, 0, -0.31, 0);
-    addColoredBox(thighParts, 0.15, 0.045, 0.16, C.leatherDark, 0, -0.06, 0);
-    addRivet(thighParts, 0.045, -0.12, 0.115, 0.012, C.brass);
-    addMesh(thigh, mergeColored(thighParts));
+    const thighLeather: THREE.BufferGeometry[] = [];
+    const thighArmor: THREE.BufferGeometry[] = [];
+    thighLeather.push(
+      createLoft(
+        [
+          tuneRing({ y: 0.0, width: 0.235, depth: 0.24, z: 0 }),
+          tuneRing({ y: -0.12, width: 0.25, depth: 0.255, z: 0.005 }),
+          tuneRing({ y: -0.28, width: 0.21, depth: 0.22, z: 0.0 }),
+          tuneRing({ y: -0.42, width: 0.172, depth: 0.185, z: 0.0 }),
+          tuneRing({ y: -0.47, width: 0.16, depth: 0.17, z: 0.0 }),
+        ],
+        { color: C.clothDark, segments: 9, uvScale: [2, 1], shade: 0.1 },
+      ),
+    );
+    // Leather thigh wrap and steel plate.
+    thighLeather.push(
+      createLoft(
+        [
+          tuneRing({ y: -0.32, width: 0.18, depth: 0.205 }),
+          tuneRing({ y: -0.26, width: 0.182, depth: 0.207 }),
+        ],
+        { color: C.leather, segments: 9, capTop: false, capBottom: false, uvScale: [3, 1] },
+      ),
+    );
+    thighArmor.push(
+      createShell(
+        [
+          tuneRing({ y: -0.12, width: 0.19, depth: 0.2 }),
+          tuneRing({ y: -0.24, width: 0.175, depth: 0.185 }),
+          tuneRing({ y: -0.34, width: 0.16, depth: 0.17 }),
+        ],
+        Math.PI * 0.5 - 0.7,
+        Math.PI * 0.5 + 0.7,
+        0.01,
+        { color: C.steelDark, segments: 6, uvScale: [1, 1] },
+      ),
+    );
+    attach(thigh, thighLeather, materials.leather);
+    attach(thigh, thighArmor, materials.armor);
 
     const knee = new THREE.Group();
-    knee.position.set(0, -0.43, 0);
+    knee.position.set(0, -legUpperLength, 0);
     thigh.add(knee);
-
-    const kneeParts: THREE.BufferGeometry[] = [];
-    addLimb(kneeParts, 0.08, 0.065, 0.37, 6, C.clothDark, 0, -0.2, 0, 0, 0, 0, 0.82);
-    addTaperedBox(kneeParts, 0.15, 0.12, 0.26, 0.17, 0.14, C.leather, 0, -0.24, 0.005);
-    addPlate(kneeParts, 0.15, 0.12, 0.03, C.steelDark, 0, 0.0, 0.08, -0.2, 0, 0);
-    addTaperedBox(kneeParts, 0.13, 0.11, 0.12, 0.035, 0.03, C.steel, 0, -0.02, 0.1, -0.18, 0, 0);
-    addColoredBox(kneeParts, 0.15, 0.035, 0.18, C.leatherDark, 0, -0.17, 0.01);
-    addColoredBox(kneeParts, 0.14, 0.035, 0.17, C.leather, 0, -0.32, 0.01);
-    addRivet(kneeParts, 0, -0.02, 0.16, 0.012, C.brass);
-    addMesh(knee, mergeColored(kneeParts));
+    const kneeLeather: THREE.BufferGeometry[] = [];
+    const kneeArmor: THREE.BufferGeometry[] = [];
+    kneeLeather.push(
+      createLoft(
+        [
+          tuneRing({ y: 0.01, width: 0.16, depth: 0.175 }),
+          tuneRing({ y: -0.09, width: 0.19, depth: 0.205 }),
+          tuneRing({ y: -0.22, width: 0.16, depth: 0.175 }),
+          tuneRing({ y: -0.34, width: 0.14, depth: 0.155 }),
+          tuneRing({ y: -0.38, width: 0.128, depth: 0.143 }),
+        ],
+        { color: C.leather, segments: 9, uvScale: [2, 1], shade: 0.08 },
+      ),
+    );
+    kneeArmor.push(
+      createShell(
+        [
+          tuneRing({ y: -0.03, width: 0.18, depth: 0.19 }),
+          tuneRing({ y: -0.12, width: 0.17, depth: 0.18 }),
+        ],
+        Math.PI * 0.5 - 0.75,
+        Math.PI * 0.5 + 0.75,
+        0.012,
+        { color: C.steelDark, segments: 7, uvScale: [1, 1], shade: 0.18 },
+      ),
+    );
+    // Glowing knee dome.
+    const kneeDome = createDome(0.155, 0.09, 0.06, 7, 3, C.steel, 0.2);
+    kneeDome.rotateX(Math.PI * 0.55);
+    kneeDome.translate(0, -0.075, 0.105);
+    kneeArmor.push(kneeDome);
+    attach(knee, kneeLeather, materials.leather);
+    attach(knee, kneeArmor, materials.armor);
 
     const ankle = new THREE.Group();
-    ankle.position.set(0, -0.38, 0);
+    ankle.position.set(0, -legLowerLength, 0);
     knee.add(ankle);
-
-    const footParts: THREE.BufferGeometry[] = [];
-    addTaperedBox(footParts, 0.14, 0.16, 0.09, 0.19, 0.22, C.leatherDark, 0, -0.02, 0.03);
-    addColoredBox(footParts, 0.16, 0.07, 0.28, C.leather, 0, -0.065, 0.08, 0.02, 0, 0);
-    addColoredBox(footParts, 0.18, 0.035, 0.3, C.leatherDark, 0, -0.1, 0.09);
-    addColoredBox(footParts, 0.13, 0.05, 0.1, C.steelDark, 0, -0.03, 0.2, -0.15, 0, 0);
-    addColoredBox(footParts, 0.13, 0.06, 0.14, C.steelDark, 0, 0.04, -0.02);
-    addRivet(footParts, side * 0.045, -0.01, 0.19, 0.01, C.brass);
-    addMesh(ankle, mergeColored(footParts));
-
+    const boot = createBootParts(side);
+    attach(ankle, boot.leather, materials.leather);
+    attach(ankle, boot.armor, materials.armor);
     return { thigh, knee, ankle };
   }
   const leftLeg = buildLeg(-1);
   const rightLeg = buildLeg(1);
 
   // ------------------------------------------------------------------
-  // Short torn mantle on the back
+  // Torn mantle
   // ------------------------------------------------------------------
   const cape = new THREE.Group();
-  cape.position.set(0, 0.34, -0.19);
+  cape.position.set(0, 0.31, -0.155);
   chest.add(cape);
-  const capeParts: THREE.BufferGeometry[] = [];
-  // A split, tattered half-mantle. It breaks the boxy back silhouette without
-  // burying the armour completely.
-  addTaperedBox(capeParts, 0.56, 0.5, 0.28, 0.03, 0.025, C.cape, 0, -0.12, -0.02, 0.08, 0, 0);
-  addTaperedBox(capeParts, 0.25, 0.2, 0.48, 0.025, 0.02, 0x29241f, -0.13, -0.47, -0.08, 0.18, 0, 0.06);
-  addTaperedBox(capeParts, 0.22, 0.17, 0.43, 0.025, 0.02, 0x29241f, 0.14, -0.45, -0.075, 0.15, 0, -0.06);
-  addTaperedBox(capeParts, 0.11, 0.06, 0.25, 0.018, 0.015, C.cape, -0.03, -0.78, -0.12, 0.22, 0, 0.08);
-  addTaperedBox(capeParts, 0.1, 0.05, 0.2, 0.018, 0.015, C.cape, 0.09, -0.74, -0.11, 0.16, 0, -0.1);
-  addColoredBox(capeParts, 0.32, 0.025, 0.03, 0x5e4b38, 0, 0.015, -0.02);
-  addColoredBox(capeParts, 0.045, 0.045, 0.035, C.brass, -0.2, 0.015, -0.02);
-  addColoredBox(capeParts, 0.045, 0.045, 0.035, C.brass, 0.2, 0.015, -0.02);
-  addMesh(cape, mergeColored(capeParts));
+  const capeGeo = createCape(0.35, 0.4, 0.24, 9, 3, C.cape, 0.24);
+  const capeMesh = new THREE.Mesh(capeGeo, materials.cape);
+  capeMesh.castShadow = false;
+  cape.add(capeMesh);
+  const capeCollar = createLoft(
+    [
+      tuneRing({ y: 0.02, width: 0.52, depth: 0.3, z: 0 }),
+      tuneRing({ y: 0.075, width: 0.49, depth: 0.28, z: 0 }),
+    ],
+    { color: C.leatherDark, segments: 10, capTop: false, capBottom: false, uvScale: [3, 1] },
+  );
+  const capeCollarMesh = new THREE.Mesh(capeCollar, materials.leather);
+  cape.add(capeCollarMesh);
+  for (const side of [-1, 1] as const) {
+    const clasp = new THREE.CylinderGeometry(0.028, 0.028, 0.018, 6);
+    clasp.rotateZ(Math.PI * 0.5);
+    clasp.translate(side * 0.18, 0.045, 0.12);
+    const colors = new Float32Array(clasp.getAttribute('position').count * 3);
+    const cc = new THREE.Color(C.brass);
+    for (let v = 0; v < colors.length; v += 3) {
+      colors[v] = cc.r;
+      colors[v + 1] = cc.g;
+      colors[v + 2] = cc.b;
+    }
+    clasp.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const claspMesh = new THREE.Mesh(clasp, materials.armor);
+    cape.add(claspMesh);
+  }
 
   // ------------------------------------------------------------------
-  // Sword socket and the two-handed greatsword
+  // Sword socket and huntsman's greatsword
   // ------------------------------------------------------------------
   const weaponSocket = new THREE.Group();
   weaponSocket.name = 'WeaponSocket';
+  weaponSocket.position.set(0.02, -0.14, 0.34);
+  weaponSocket.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0.22, 0.82, 0.32).normalize());
   chest.add(weaponSocket);
+
   const attachmentBack = new THREE.Group();
   attachmentBack.name = 'BackAttachment';
-  attachmentBack.position.set(0, 0.18, -0.22);
+  attachmentBack.position.set(0, 0.16, -0.25);
   chest.add(attachmentBack);
 
   const swordModel = createGoldenAgeGreatsword();
+  swordModel.group.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      object.material = getBladeMaterial();
+    }
+  });
   weaponSocket.add(swordModel.group);
-  weaponSocket.position.set(0, -0.12, 0.33);
-  weaponSocket.rotation.set(1.0, -0.2, -0.15);
 
   return {
     root,
@@ -596,6 +1141,8 @@ export function createGutsModel(): GutsRig {
     swordTip: swordModel.bladeTip,
     swordModel,
     armLengths: { upper: armUpperLength, lower: armLowerLength },
+    legLengths: { upper: legUpperLength, lower: legLowerLength },
+    handOffset: 0.0,
   };
 }
 

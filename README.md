@@ -37,21 +37,31 @@ The build produces a static site in `dist/`. Node 20+ is recommended.
 - Guts' combat kit: three-hit combo, heavy guard-breaking strike, 360° whirlwind,
   frontal guard with guard break, stamina-gated sprint and directional dodge
   with i-frames.
-- A purpose-built Golden Age Guts: broad angular face with a nose scar, black
-  spiky hair, layered steel armour, short mantle and a 1.97 m faceted greatsword
-  that stands almost exactly to the character's own height.
+- A rebuilt Golden Age Guts with custom lofted anatomy instead of stacked
+  boxes: broad chest, tapered waist, muscular bare arms, layered curved
+  breastplate and back plate, shoulder domes with lames, leather harness,
+  bracers, tassets and tall boots. The face is a single deformed low-poly head
+  with a painted 256×256 face atlas (narrow eyes, heavy scowl, nose scar,
+  stubble), and the black hair is built from curved ribbon locks and a shaped
+  cap rather than random spikes. The greatsword is 1.97 m long with a wider
+  faceted blade, fuller texture, dark crossguard and wrapped two-handed grip.
 - An anatomical procedural rig with pelvis, spine, chest, neck, head, shoulder,
   elbow, wrist, hip, knee and ankle pivots. A chest weapon socket plus analytic
   two-bone IK keeps both hands locked to the grip during two-handed stances,
-  attacks and recoveries.
-- A dedicated animation controller with blended idle, combat idle, walk, run,
-  sprint, backward and strafe gaits, turn/start/stop inertia, guard footwork,
-  dodge, hurt, death, celebration and per-attack wind-up/active/follow-through
-  poses. The greatsword carries socket inertia and a restrained blade ribbon.
+  attacks and recoveries. The off hand uses a mirrored wrist roll, and the
+  weapon is pulled toward the chest if either grip leaves arm reach.
+- A dedicated animation controller with authored key poses, spherical weapon
+  direction interpolation, combo-to-combo pose carry, blended idle, combat
+  idle, walk, run, sprint, backward and strafe gaits, turn/start/stop inertia,
+  guard footwork, dodge, hurt, death and celebration. Stride phase is derived
+  from actual speed and stance feet are solved to world-space targets with
+  two-bone leg IK, including per-foot terrain height.
 - Wind-up / active / recovery combat phases. Damage is sampled from the actual
   world-space blade segment against enemy capsules, once per target per swing,
-  so hit timing matches the visible steel. Hitstop, camera shake, blood, sparks,
-  dust, blade trails and enemy hit reactions are preserved.
+  so hit timing matches the visible steel. The whirlwind uses the blade's
+  radial sweep rather than an unconditional radial damage circle. Hitstop,
+  camera shake, blood, sparks, dust, blade trails and enemy hit reactions are
+  preserved.
 - Enemies use tapered armour silhouettes, wrist markers and two-handed IK for
   spears and heavy axes. Samson's tower shield counter-rotates against his arm
   chain so it reads as a shield through idle, chase, bash and recovery.
@@ -78,6 +88,32 @@ The build produces a static site in `dist/`. Node 20+ is recommended.
 | `Space` | Directional dodge with i-frames; also cancels early attack recovery |
 | `Tab` | Target / cycle target |
 | `Esc` | Pause (releases pointer lock) |
+
+## Showcase
+
+![Guts in the Golden Age armour](docs/showcase/04-guts-ready.png)
+![Face close-up](docs/showcase/03-guts-face-clean.png)
+![Animation lab](docs/showcase/08-animation-lab.png)
+
+These captures were taken from the running game with the internal resolution
+raised for inspection; the actual game keeps its 640×360 retro render target by
+default.
+
+## Animation lab
+
+Open **`http://127.0.0.1:5173/?debug=animation`** for a standalone, neutral-lit
+character inspection mode. It is dynamically imported and does not add to the
+normal game bundle. It includes:
+
+- Orbit camera (drag), wheel zoom and front / 3-4 / side / back presets.
+- Every clip: idle, walk, run, sprint, backpedal, strafes, guard, all three
+  combo cuts, full combo, heavy cleave, whirlwind, dodges, light/heavy hurt,
+  guard break, death and victory.
+- Play/pause, single-frame step, 0.05–2× time scale, looping and a treadmill
+  ground so locomotion can be judged in place.
+- Skeleton overlay, grip markers, live blade trajectory, blade segment and a
+  target capsule for hitbox checking.
+- Live grip error, blade length and attack-time readout.
 
 ## Optional media
 
@@ -119,10 +155,12 @@ once a mixer is attached, procedural joint posing is skipped and the supplied
 markers, not from the mesh, so replacing the art does not require rewriting
 combat.
 
-The procedural builders are in `src/models/`. They intentionally use low-poly,
-flat-shaded geometry and shared cached materials to keep the retro style and
-draw-call count under control. The greatsword lives in `WeaponModels.ts`; the
-animation layers live in `src/animation/`.
+The procedural builders are in `src/models/`. They use low-poly lofted forms,
+curved armour shells, painted canvas textures and shared cached materials to
+keep the retro style and draw-call count under control. The greatsword lives in
+`WeaponModels.ts`; the reusable loft/ribbon/cape geometry helpers live in
+`CharacterGeometry.ts`; canvas atlases are generated in `CharacterTextures.ts`;
+the animation layers live in `src/animation/`.
 
 ## Performance notes
 
@@ -141,12 +179,11 @@ Optimisations present in the project:
   filtering, and a single full-screen post shader for dithering, grain,
   vignette, scanlines and palette quantisation.
 
-Measured during development: **60.1 FPS** in Chrome headless (ANGLE / D3D11,
+Measured during development: **60.3 FPS** in Chrome headless (ANGLE / D3D11,
 AMD Radeon 760M) at a 1280×720 window with the default 640×360 internal
-resolution with a 14-enemy mixed crowd, two-handed IK and blade-trail sampling
-active. Performance varies by hardware
-and by the chosen resolution/effect settings; the target is 60 FPS on a typical
-modern desktop.
+resolution, a 14-enemy mixed crowd, full Guts rig, foot IK, two-hand arm IK and
+blade-trail sampling active. Performance varies by hardware and by the chosen
+resolution/effect settings; the target is 60 FPS on a typical modern desktop.
 
 ## Project structure
 
@@ -157,8 +194,10 @@ src/
   core/Game.ts, Renderer.ts, InputManager.ts, RunStats.ts
   camera/ThirdPersonCamera.ts
   world/World.ts, terrain.ts
-  models/GutsModel.ts, WeaponModels.ts, EnemyModel.ts, SamsonModel.ts
+  models/GutsModel.ts, WeaponModels.ts, CharacterGeometry.ts, CharacterTextures.ts,
+    EnemyModel.ts, SamsonModel.ts
   animation/GutsAnimator.ts, TwoBoneIK.ts
+  debug/AnimationLab.ts
   entities/Player.ts, Enemy.ts, Samson.ts
   combat/CombatDirector.ts, types.ts
   ai (state logic lives inside Enemy.ts and Samson.ts)

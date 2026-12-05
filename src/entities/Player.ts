@@ -116,7 +116,7 @@ export class Player {
     this.group.add(this.shadow);
     // A soft warm fill from the chest keeps the face and armour readable in
     // the moonlight without flattening the whole scene.
-    this.heroLight = new THREE.PointLight(0xd9b28d, 0.85, 3.2, 2);
+    this.heroLight = new THREE.PointLight(0xdfb58f, 2.0, 3.8, 2);
     this.heroLight.position.set(0, 2.0, 0.5);
     this.group.add(this.heroLight);
     this.group.name = 'Player';
@@ -222,7 +222,7 @@ export class Player {
     if (this.externalMixer) {
       this.externalMixer.update(dt);
     } else {
-      this.animator.update(dt, this.buildAnimationInput(true));
+      this.animator.update(dt, this.buildAnimationInput(true, ctx));
       this.group.updateMatrixWorld(true);
     }
     ctx.effects.swordTrail.update(dt, false, null, null);
@@ -534,11 +534,11 @@ export class Player {
     this.rig.swordBase.getWorldPosition(this.bladeBaseWorld);
     this.rig.swordTip.getWorldPosition(this.bladeTipWorld);
 
-    const samplePoints = [0.24, 0.46, 0.7, 0.88, 1.0];
+    const samplePoints = [0.12, 0.26, 0.4, 0.54, 0.68, 0.82, 0.94, 1.0];
     const hasPrevious = this.hasPreviousBlade;
     const checkBlade = (px: number, py: number, pz: number, radius: number, centerHeight: number): boolean => {
       const centerY = py + centerHeight;
-      const maxDistSq = (radius + 0.72) * (radius + 0.72);
+      const maxDistSq = (radius + 0.58) * (radius + 0.58);
       for (let s = 0; s < samplePoints.length; s++) {
         const t = samplePoints[s];
         const cx = this.bladeBaseWorld.x + (this.bladeTipWorld.x - this.bladeBaseWorld.x) * t;
@@ -572,15 +572,29 @@ export class Player {
     const heavy = this.attackKind !== 'normal';
 
     const spinSweep = this.attackKind === 'spin';
+    const bladeMidX = (this.bladeTipWorld.x + this.bladeBaseWorld.x) * 0.5;
+    const bladeMidZ = (this.bladeTipWorld.z + this.bladeBaseWorld.z) * 0.5;
+    const bladeAngle = Math.atan2(
+      bladeMidX - this.group.position.x,
+      bladeMidZ - this.group.position.z,
+    );
+    const bladeExtended = Math.hypot(
+      bladeMidX - this.group.position.x,
+      bladeMidZ - this.group.position.z,
+    ) > 0.45;
     for (const enemy of ctx.enemies) {
       if (!enemy.alive || this.hitTargets.has(enemy)) continue;
       const dx = enemy.position.x - this.group.position.x;
       const dz = enemy.position.z - this.group.position.z;
       if (dx * dx + dz * dz > 49) continue;
       const bladeHit = checkBlade(enemy.position.x, enemy.position.y, enemy.position.z, enemy.radius, 0.95);
-      // A 360° whirlwind is a broad circular cut; the last third of the arc
-      // also catches opponents just beyond the literal swept blade segment.
-      const spinHit = spinSweep && dx * dx + dz * dz <= (3.35 + enemy.radius) * (3.35 + enemy.radius);
+      // A whirlwind may catch a body the thin blade segment narrowly passes,
+      // but only while the actual blade points through that body's sector.
+      const spinHit =
+        spinSweep &&
+        bladeExtended &&
+        Math.hypot(dx, dz) <= 1.95 + enemy.radius &&
+        Math.abs(angleDiff(Math.atan2(dx, dz), bladeAngle)) < 0.55;
       if (!bladeHit && !spinHit) continue;
       this.hitTargets.add(enemy);
       const result: DamageResult = enemy.takeHit(
@@ -607,7 +621,11 @@ export class Player {
       const dx = boss.position.x - this.group.position.x;
       const dz = boss.position.z - this.group.position.z;
       const bladeHit = checkBlade(boss.position.x, boss.position.y, boss.position.z, boss.radius, 1.45);
-      const spinHit = spinSweep && dx * dx + dz * dz <= (3.35 + boss.radius) * (3.35 + boss.radius);
+      const spinHit =
+        spinSweep &&
+        bladeExtended &&
+        Math.hypot(dx, dz) <= 2.05 + boss.radius &&
+        Math.abs(angleDiff(Math.atan2(dx, dz), bladeAngle)) < 0.55;
       if (dx * dx + dz * dz < 70 && (bladeHit || spinHit)) {
         this.hitTargets.add(boss);
         const result = boss.takeHit(
@@ -990,20 +1008,24 @@ export class Player {
   /* Animation controller                                               */
   /* ------------------------------------------------------------------ */
 
-  private animate(dt: number, _ctx: PlayerContext): void {
+  private animate(dt: number, ctx: PlayerContext): void {
     if (this.externalMixer) {
       this.externalMixer.update(dt);
       return;
     }
-    this.animator.update(dt, this.buildAnimationInput(false));
+    this.animator.update(dt, this.buildAnimationInput(false, ctx));
   }
 
-  private buildAnimationInput(preview: boolean): GutsAnimationInput {
+  private buildAnimationInput(preview: boolean, ctx?: PlayerContext): GutsAnimationInput {
     const speed = Math.hypot(this.velocity.x, this.velocity.z);
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
     const localMoveZ = speed > 0.001 ? (this.velocity.x * sin + this.velocity.z * cos) / speed : 0;
     const localMoveX = speed > 0.001 ? (this.velocity.x * cos - this.velocity.z * sin) / speed : 0;
+    const px = this.group.position.x;
+    const pz = this.group.position.z;
+    const footGroundL = ctx ? ctx.world.getHeight(px - cos * 0.15, pz + sin * 0.15) : undefined;
+    const footGroundR = ctx ? ctx.world.getHeight(px + cos * 0.15, pz - sin * 0.15) : undefined;
     return {
       state: this.state as GutsAnimState,
       speed,
@@ -1024,6 +1046,8 @@ export class Player {
       deathTime: this.deathTime,
       preview,
       onGround: true,
+      footGroundL,
+      footGroundR,
     };
   }
 
@@ -1038,7 +1062,7 @@ export class Player {
     if (this.externalMixer) {
       this.externalMixer.update(dt);
     } else {
-      this.animator.update(dt, this.buildAnimationInput(false));
+      this.animator.update(dt, this.buildAnimationInput(false, ctx));
       this.group.updateMatrixWorld(true);
     }
   }
