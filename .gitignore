@@ -1,0 +1,10 @@
+node_modules/
+dist/
+tests/
+scripts/
+*.log
+.DS_Store
+Thumbs.db
+
+# local harness config
+opencode.json

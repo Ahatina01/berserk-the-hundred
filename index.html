@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#050608" />
+    <title>BERSERK: THE HUNDRED</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="viewport">
+        <canvas id="game-canvas"></canvas>
+      </div>
+
+      <!-- ============ IN-GAME HUD ============ -->
+      <div id="hud" class="hidden" aria-hidden="true">
+        <div class="hud-top-left">
+          <div class="vitals">
+            <div class="bar health-bar">
+              <div class="bar-label">GUTS</div>
+              <div class="bar-track"><div id="health-fill" class="bar-fill"></div></div>
+              <div id="health-text" class="bar-value">200 / 200</div>
+            </div>
+            <div class="bar stamina-bar">
+              <div class="bar-label">STAMINA</div>
+              <div class="bar-track"><div id="stamina-fill" class="bar-fill"></div></div>
+            </div>
+          </div>
+          <div id="target-panel" class="target-panel hidden">
+            <span class="target-diamond">◆</span>
+            <span id="target-name">SWORDSMAN</span>
+            <span id="target-hp" class="target-hp"></span>
+          </div>
+        </div>
+
+        <div class="hud-top-right">
+          <div class="kill-counter">
+            <span class="kill-label">SLAIN</span>
+            <span id="kill-count" class="kill-count">0</span>
+            <span class="kill-total">/ 100</span>
+          </div>
+          <div id="battle-phase" class="battle-phase">THE HUNDRED</div>
+        </div>
+
+        <div id="world-marker" class="world-marker hidden">
+          <span class="marker-diamond">◆</span>
+          <span id="world-marker-distance"></span>
+        </div>
+
+        <div id="boss-ui" class="boss-ui hidden">
+          <div class="boss-name">SAMSON KORBOLWITZ</div>
+          <div class="boss-subtitle">THE YOUNGER BROTHER OF ADON</div>
+          <div class="boss-track">
+            <div id="boss-fill" class="boss-fill"></div>
+            <div id="boss-phase-tick" class="boss-phase-tick"></div>
+          </div>
+        </div>
+
+        <div id="hint-bar" class="hint-bar">
+          <span>WASD MOVE</span><span>LMB STRIKE</span><span>RMB GUARD</span><span>SPACE DODGE</span><span>E HEAVY</span><span>Q WHIRLWIND</span><span>TAB TARGET</span>
+        </div>
+
+        <div id="message-banner" class="message-banner hidden">
+          <div id="message-sub" class="message-sub"></div>
+          <div id="message-main" class="message-main"></div>
+          <div id="message-line" class="message-line"></div>
+        </div>
+
+        <div id="low-health-vignette" class="low-health-vignette"></div>
+        <div id="damage-flash" class="damage-flash"></div>
+        <div id="hit-marker" class="hit-marker hidden">✕</div>
+      </div>
+
+      <!-- ============ SCREEN FX ============ -->
+      <div id="fade" class="fade"></div>
+      <div id="letterbox" class="letterbox hidden">
+        <div class="letterbox-top"></div>
+        <div class="letterbox-bottom"></div>
+      </div>
+
+      <!-- ============ MAIN MENU ============ -->
+      <div id="main-menu" class="screen menu-screen">
+        <div class="menu-bg"></div>
+        <div class="menu-embers" id="menu-embers"></div>
+        <div class="menu-inner">
+          <div class="brand">
+            <div class="brand-top">A FAN TRIBUTE TO THE BLACK SWORDSMAN</div>
+            <h1 class="game-title">BERSERK</h1>
+            <div class="title-rule"><span></span><em>THE HUNDRED</em><span></span></div>
+            <div class="brand-quote">“I’ll carve my own path through hell.”</div>
+          </div>
+          <nav class="menu-nav">
+            <button class="menu-btn primary" data-action="start">START GAME</button>
+            <button class="menu-btn" data-action="settings">SETTINGS</button>
+            <button class="menu-btn" data-action="controls">CONTROLS</button>
+          </nav>
+          <div class="menu-footer">
+            <span>99 SOLDIERS. ONE NIGHT. NO MERCY.</span>
+            <span class="version">v1.0 — PSX/PS2 STYLE</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ PAUSE ============ -->
+      <div id="pause-menu" class="screen dark-screen hidden">
+        <div class="menu-panel">
+          <div class="panel-heading">PAUSED</div>
+          <div class="panel-decoration">✦</div>
+          <nav class="menu-nav compact">
+            <button class="menu-btn" data-action="resume">RESUME</button>
+            <button class="menu-btn" data-action="settings-pause">SETTINGS</button>
+            <button class="menu-btn" data-action="restart">RESTART</button>
+            <button class="menu-btn" data-action="main-menu">MAIN MENU</button>
+          </nav>
+          <div class="panel-foot">ESC — RETURN TO BATTLE</div>
+        </div>
+      </div>
+
+      <!-- ============ SETTINGS ============ -->
+      <div id="settings-menu" class="screen dark-screen hidden">
+        <div class="menu-panel wide">
+          <div class="panel-heading">SETTINGS</div>
+          <div class="settings-grid">
+            <label class="setting-row">
+              <span>MOUSE SENSITIVITY</span>
+              <input id="set-sensitivity" type="range" min="0.25" max="2.5" step="0.05" value="1" />
+              <output id="out-sensitivity">1.00</output>
+            </label>
+            <label class="setting-row">
+              <span>MUSIC VOLUME</span>
+              <input id="set-music" type="range" min="0" max="1" step="0.05" value="0.55" />
+              <output id="out-music">55</output>
+            </label>
+            <label class="setting-row">
+              <span>SOUND VOLUME</span>
+              <input id="set-sfx" type="range" min="0" max="1" step="0.05" value="0.8" />
+              <output id="out-sfx">80</output>
+            </label>
+            <label class="setting-row">
+              <span>DIFFICULTY</span>
+              <select id="set-difficulty">
+                <option value="easy">MERCIFUL</option>
+                <option value="normal" selected>SOLDIER</option>
+                <option value="hard">HUNDRED</option>
+              </select>
+              <output></output>
+            </label>
+            <label class="setting-row">
+              <span>RENDER RESOLUTION</span>
+              <select id="set-resolution">
+                <option value="288">512 × 288</option>
+                <option value="360" selected>640 × 360</option>
+                <option value="450">800 × 450</option>
+                <option value="540">960 × 540</option>
+              </select>
+              <output></output>
+            </label>
+            <div class="setting-heading">RENDER EFFECTS</div>
+            <label class="setting-check"><input id="set-dither" type="checkbox" checked /><span>DITHERING</span></label>
+            <label class="setting-check"><input id="set-grain" type="checkbox" checked /><span>FILM GRAIN</span></label>
+            <label class="setting-check"><input id="set-vignette" type="checkbox" checked /><span>VIGNETTE</span></label>
+            <label class="setting-check"><input id="set-jitter" type="checkbox" checked /><span>PS1 VERTEX JITTER</span></label>
+            <label class="setting-check"><input id="set-scanlines" type="checkbox" /><span>SCANLINES</span></label>
+            <label class="setting-check"><input id="set-shake" type="checkbox" checked /><span>CAMERA SHAKE</span></label>
+          </div>
+          <div class="panel-buttons">
+            <button class="menu-btn" data-action="settings-back">BACK</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ CONTROLS ============ -->
+      <div id="controls-menu" class="screen dark-screen hidden">
+        <div class="menu-panel wide">
+          <div class="panel-heading">CONTROLS</div>
+          <div class="controls-grid">
+            <div class="control-row"><span class="keys">W A S D</span><span>MOVE</span></div>
+            <div class="control-row"><span class="keys">MOUSE</span><span>CAMERA</span></div>
+            <div class="control-row"><span class="keys">LEFT CLICK</span><span>BLADE COMBO — THREE STRIKES</span></div>
+            <div class="control-row"><span class="keys">E</span><span>HEAVY STRIKE — BREAKS GUARD</span></div>
+            <div class="control-row"><span class="keys">Q</span><span>WHIRLWIND — HITS EVERYTHING AROUND</span></div>
+            <div class="control-row"><span class="keys">RIGHT CLICK</span><span>HOLD TO GUARD</span></div>
+            <div class="control-row"><span class="keys">SHIFT</span><span>SPRINT</span></div>
+            <div class="control-row"><span class="keys">SPACE</span><span>DODGE — BRIEF INVULNERABILITY</span></div>
+            <div class="control-row"><span class="keys">TAB</span><span>TARGET / CYCLE TARGET</span></div>
+            <div class="control-row"><span class="keys">ESC</span><span>PAUSE</span></div>
+          </div>
+          <div class="control-note">Stamina is the blood of this battle. Every swing has a wind-up, a kill-window, and a cost. Watch the steel, not the bar.</div>
+          <div class="panel-buttons">
+            <button class="menu-btn" data-action="controls-back">BACK</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ GAME OVER ============ -->
+      <div id="death-screen" class="screen end-screen hidden">
+        <div class="end-inner">
+          <div class="death-title">YOU DIED</div>
+          <div class="end-rule"></div>
+          <div class="end-stats">
+            <div><span>SLAIN</span><strong id="death-kills">0 / 100</strong></div>
+            <div><span>TIME</span><strong id="death-time">00:00</strong></div>
+          </div>
+          <nav class="menu-nav compact">
+            <button class="menu-btn" data-action="retry">RETRY</button>
+            <button class="menu-btn" data-action="main-menu">MAIN MENU</button>
+          </nav>
+        </div>
+      </div>
+
+      <!-- ============ VICTORY ============ -->
+      <div id="victory-screen" class="screen end-screen hidden">
+        <div class="end-inner victory-inner">
+          <div class="victory-eyebrow">THE NIGHT ENDS. THE BLOOD REMAINS.</div>
+          <div class="victory-title">THE HUNDRED<br /><span>MAN SLAYER</span></div>
+          <div class="victory-score">100<span>/100</span></div>
+          <div class="end-rule"></div>
+          <div class="victory-stats">
+            <div><span>TIME</span><strong id="victory-time">00:00</strong></div>
+            <div><span>HITS TAKEN</span><strong id="victory-taken">0</strong></div>
+            <div><span>HITS DEALT</span><strong id="victory-dealt">0</strong></div>
+            <div><span>NORMAL STRIKES</span><strong id="victory-normal">0</strong></div>
+            <div><span>HEAVY STRIKES</span><strong id="victory-heavy">0</strong></div>
+            <div><span>WHIRLWINDS</span><strong id="victory-spin">0</strong></div>
+            <div><span>DODGES</span><strong id="victory-dodges">0</strong></div>
+            <div><span>BLOCKED BLOWS</span><strong id="victory-blocks">0</strong></div>
+          </div>
+          <nav class="menu-nav compact victory-nav">
+            <button class="menu-btn" data-action="retry">RETRY</button>
+            <button class="menu-btn" data-action="main-menu">MAIN MENU</button>
+          </nav>
+        </div>
+      </div>
+
+      <!-- ============ CINEMATIC TITLE ============ -->
+      <div id="cinematic-title" class="cinematic-title hidden">
+        <div id="cinematic-sub" class="cinematic-sub"></div>
+        <div id="cinematic-main" class="cinematic-main"></div>
+        <div class="cinematic-rule"></div>
+      </div>
+
+      <!-- ============ CUTSCENE ============ -->
+      <div id="cutscene" class="cutscene hidden">
+        <video id="cutscene-video" playsinline preload="auto"></video>
+        <div class="cutscene-vignette"></div>
+        <button id="cutscene-skip" class="cutscene-skip">SKIP ▸</button>
+        <div class="cutscene-caption" id="cutscene-caption"></div>
+      </div>
+
+      <!-- ============ LOADING ============ -->
+      <div id="loading" class="screen dark-screen hidden">
+        <div class="loading-inner">
+          <div class="loading-rune">✦</div>
+          <div class="loading-text">THE FOREST REMEMBERS</div>
+        </div>
+      </div>
+    </div>
+    <div id="boot-cover" class="screen dark-screen">
+      <div class="boot-inner">
+        <div class="boot-title">BERSE<span>R</span>K</div>
+        <div class="boot-sub">THE HUNDRED</div>
+        <div class="boot-hint">CLICK TO BEGIN</div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
