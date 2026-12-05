@@ -346,7 +346,7 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
   let celebrating = false;
   let cameraYaw = 0.55;
   let cameraPitch = 0.18;
-  let cameraDistance = 5.7;
+  let cameraDistance = 6.32;
   let dragging = false;
   let lastPointerX = 0;
   let lastPointerY = 0;
@@ -693,7 +693,7 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
     // Camera.
     const target = comparison.visible
       ? new THREE.Vector3(0.28, 1.96, 0)
-      : new THREE.Vector3(0, 1.07, rig.root.position.z * 0.55);
+      : new THREE.Vector3(0, 1.24, rig.root.position.z * 0.55);
     const distance = comparison.visible ? Math.max(cameraDistance, 8.6) : cameraDistance;
     const cosPitch = Math.cos(cameraPitch);
     camera.position.set(
@@ -713,7 +713,7 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
       `<b>STATE</b> ${input.state}${paused ? ' / paused' : ''}`,
       `<b>ATTACK</b> ${def ? `${def.id} ${attackElapsed.toFixed(2)} / ${attackTotal().toFixed(2)}s` : '—'}`,
       `<b>GRIP</b> L ${gripL.toFixed(3)}m · R ${gripR.toFixed(3)}m`,
-      `<b>BLADE</b> ${base.distanceTo(tip).toFixed(2)}m`,
+      `<b>BLADE</b> ${base.distanceTo(tip).toFixed(2)}m · SWORD ${rig.swordModel.overallLength.toFixed(2)}m`,
       `<b>TARGETS</b> ${hits.size} / ${targets.length}`,
     ].join('<br>');
   }
@@ -730,6 +730,8 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
     scene,
     rig,
     animator,
+    previewEnemies,
+    comparison,
     camera,
     dummy,
     bladeLine,

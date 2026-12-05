@@ -68,6 +68,7 @@ export class UIManager {
   private readonly rageFill = document.getElementById('rage-fill') as HTMLElement;
   private readonly ragePrompt = document.getElementById('rage-prompt') as HTMLElement;
   private lastRage = -1;
+  private readonly staminaText = document.getElementById('stamina-text') as HTMLElement;
   private readonly staminaFill = document.getElementById('stamina-fill') as HTMLElement;
   private readonly healthText = document.getElementById('health-text') as HTMLElement;
   private readonly killCount = document.getElementById('kill-count') as HTMLElement;
@@ -396,6 +397,9 @@ export class UIManager {
       this.healthFill.style.width = `${Math.max(0, player.healthRatio) * 100}%`;
       this.healthText.textContent = `${health} / ${player.maxHealth}`;
     }
+    const stamina = Math.round(player.stamina);
+    const staminaLabel = `${stamina} / ${player.maxStamina}`;
+    if (this.staminaText.textContent !== staminaLabel) this.staminaText.textContent = staminaLabel;
     const staminaPct = Math.round(player.staminaRatio * 100);
     if (staminaPct !== this.lastStamina) {
       this.lastStamina = staminaPct;

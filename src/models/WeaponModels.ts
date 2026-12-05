@@ -16,6 +16,8 @@ const LEATHER_LIGHT = 0x5a3b24;
 const BRASS = 0x80683e;
 const CLOTH = 0x5a1d18;
 
+export const GREATSWORD_BLADE_WIDTH = 0.315;
+
 export interface GreatswordModel {
   group: THREE.Group;
   gripMain: THREE.Object3D;
@@ -24,6 +26,7 @@ export interface GreatswordModel {
   bladeTip: THREE.Object3D;
   /** Length of the steel from the base to the point. */
   bladeLength: number;
+  overallLength: number;
 }
 
 /**
@@ -37,20 +40,21 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
   group.name = 'GoldenAgeGreatsword';
 
   const parts: THREE.BufferGeometry[] = [];
-  const bladeLength = 1.73;
-  const bladeBaseY = 0.25;
-  const guardY = 0.21;
+  const bladeLength = 1.82;
+  const bladeBaseY = 0.29;
+  const guardY = 0.255;
+  const pommelEndY = -0.417;
 
   // ------------------------------------------------------------------
   // Blade — custom lofted cross-section
   // ------------------------------------------------------------------
   const sections = [
-    { y: 0.0, width: 0.245, thickness: 0.068 },
-    { y: 0.16, width: 0.26, thickness: 0.072 },
-    { y: bladeLength * 0.55, width: 0.215, thickness: 0.06 },
-    { y: bladeLength * 0.82, width: 0.13, thickness: 0.035 },
-    { y: bladeLength * 0.95, width: 0.065, thickness: 0.023 },
-    { y: bladeLength, width: 0.008, thickness: 0.008 },
+    { y: 0.0, width: 0.285, thickness: 0.079 },
+    { y: 0.13, width: GREATSWORD_BLADE_WIDTH, thickness: 0.083 },
+    { y: bladeLength * 0.49, width: 0.272, thickness: 0.066 },
+    { y: bladeLength * 0.78, width: 0.21, thickness: 0.05 },
+    { y: bladeLength * 0.91, width: 0.137, thickness: 0.031 },
+    { y: bladeLength, width: 0.004, thickness: 0.004 },
   ];
 
   // 10 points around a flattened diamond with explicit bevel planes.
@@ -83,7 +87,7 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
     else base = 0x747f89;
     c.setHex(base);
     // subtle banding and deterrent patina toward the guard
-    const band = 1 - ringIndex * 0.032;
+    const band = 1 - ringIndex * 0.023;
     c.multiplyScalar(band);
     return c.getHex();
   };
@@ -154,7 +158,7 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
   // Guard
   // ------------------------------------------------------------------
   addColoredBox(parts, 0.16, 0.09, 0.13, 0x434b53, 0, guardY, 0);
-  addColoredBox(parts, 0.46, 0.068, 0.13, GUARD, 0, guardY + 0.035, 0, 0, 0, 0);
+  addColoredBox(parts, 0.51, 0.07, 0.14, GUARD, 0, guardY + 0.035, 0, 0, 0, 0);
   addColoredBox(parts, 0.11, 0.08, 0.14, 0x3a424a, 0, guardY + 0.015, 0);
   addColoredBox(parts, 0.05, 0.1, 0.14, BRASS, -0.16, guardY + 0.04, 0);
   addColoredBox(parts, 0.05, 0.1, 0.14, BRASS, 0.16, guardY + 0.04, 0);
@@ -164,14 +168,14 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
   // ------------------------------------------------------------------
   // Handle & pommel
   // ------------------------------------------------------------------
-  addColoredCylinder(parts, 0.041, 0.043, 0.48, 6, LEATHER, 0, -0.02, 0);
-  for (let i = 0; i < 9; i++) {
-    const y = -0.23 + i * 0.048;
+  addColoredCylinder(parts, 0.043, 0.046, 0.54, 6, LEATHER, 0, -0.02, 0);
+  for (let i = 0; i < 10; i++) {
+    const y = -0.255 + i * 0.051;
     addColoredCylinder(parts, 0.047, 0.047, 0.018, 6, i % 2 === 0 ? LEATHER_LIGHT : 0x2d1d12, 0, y, 0);
   }
   addColoredCylinder(parts, 0.053, 0.045, 0.07, 6, STEEL_DARK, 0, 0.2, 0);
-  addColoredCylinder(parts, 0.075, 0.06, 0.1, 6, GUARD, 0, -0.31, 0);
-  addColoredBox(parts, 0.11, 0.045, 0.11, BRASS, 0, -0.365, 0, 0.2, 0, 0.2);
+  addColoredCylinder(parts, 0.075, 0.06, 0.1, 6, GUARD, 0, -0.34, 0);
+  addColoredBox(parts, 0.11, 0.045, 0.11, BRASS, 0, pommelEndY + 0.03, 0);
   addColoredBox(parts, 0.032, 0.22, 0.02, CLOTH, 0.06, -0.3, 0.02, 0, 0, 0.25);
   addColoredBox(parts, 0.02, 0.12, 0.017, 0x38100d, 0.086, -0.44, 0.02, 0, 0, 0.45);
 
@@ -184,12 +188,12 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
   // The central grip and second hand positions are markers, not animated bones.
   const gripMain = new THREE.Object3D();
   gripMain.name = 'SwordGripMain';
-  gripMain.position.set(0, 0.085, 0);
+  gripMain.position.set(0, 0.11, 0);
   group.add(gripMain);
 
   const gripOff = new THREE.Object3D();
   gripOff.name = 'SwordGripOffhand';
-  gripOff.position.set(0, -0.155, 0);
+  gripOff.position.set(0, -0.172, 0);
   group.add(gripOff);
 
   const bladeBase = new THREE.Object3D();
@@ -209,5 +213,6 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
     bladeBase,
     bladeTip,
     bladeLength,
+    overallLength: bladeBaseY + bladeLength - pommelEndY,
   };
 }

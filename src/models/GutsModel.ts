@@ -415,7 +415,7 @@ export function createGutsModel(): GutsRig {
   root.position.y = 0.05;
 
   const hips = new THREE.Group();
-  hips.position.set(0, 1.115, 0);
+  hips.position.set(0, 1.245, 0);
   root.add(hips);
 
   // ------------------------------------------------------------------
@@ -525,6 +525,7 @@ export function createGutsModel(): GutsRig {
       { color: C.leatherDark, segments: 12, capTop: false, capBottom: false, uvScale: [3, 1] },
     ),
   );
+  for (const part of [...abdomenCloth, ...abdomenArmor, ...abdomenLeather]) part.scale(1.05, 1.27, 1.05);
   attach(spine, abdomenCloth, materials.cloth);
   attach(spine, abdomenArmor, materials.armor);
   attach(spine, abdomenLeather, materials.leather);
@@ -533,7 +534,7 @@ export function createGutsModel(): GutsRig {
   // Chest and armour
   // ------------------------------------------------------------------
   const chest = new THREE.Group();
-  chest.position.set(0, 0.18, 0);
+  chest.position.set(0, 0.23, 0);
   spine.add(chest);
   const chestCloth: THREE.BufferGeometry[] = [];
   const chestArmor: THREE.BufferGeometry[] = [];
@@ -660,7 +661,7 @@ export function createGutsModel(): GutsRig {
     chestArmor.push(stud);
   }
   for (const part of [...chestCloth, ...chestArmor, ...chestLeather]) {
-    part.scale(1.16, 1, 1.1);
+    part.scale(1.40, 1.14, 1.28);
   }
   attach(chest, chestCloth, materials.cloth);
   attach(chest, chestArmor, materials.armor);
@@ -670,7 +671,7 @@ export function createGutsModel(): GutsRig {
   // Neck and head
   // ------------------------------------------------------------------
   const neck = new THREE.Group();
-  neck.position.set(0, 0.36, 0);
+  neck.position.set(0, 0.413, 0);
   chest.add(neck);
   const neckSkin: THREE.BufferGeometry[] = [];
   const neckLeather: THREE.BufferGeometry[] = [];
@@ -692,11 +693,12 @@ export function createGutsModel(): GutsRig {
       { color: C.leatherDark, segments: 10, capTop: false, capBottom: false, uvScale: [2, 1] },
     ),
   );
+  for (const part of [...neckSkin, ...neckLeather]) part.scale(1.22, 1.22, 1.15);
   attach(neck, neckSkin, materials.skin);
   attach(neck, neckLeather, materials.leather);
 
   const head = new THREE.Group();
-  head.position.set(0, 0.075, 0);
+  head.position.set(0, 0.095, 0);
   neck.add(head);
   const headMesh = new THREE.Mesh(createHeadSolid(), materials.face);
   headMesh.name = 'HeadSkin';
@@ -759,8 +761,8 @@ export function createGutsModel(): GutsRig {
   // ------------------------------------------------------------------
   // Arms
   // ------------------------------------------------------------------
-  const armUpperLength = 0.38;
-  const armLowerLength = 0.35;
+  const armUpperLength = 0.445;
+  const armLowerLength = 0.405;
 
   function buildArm(side: -1 | 1): {
     shoulder: THREE.Group;
@@ -769,7 +771,7 @@ export function createGutsModel(): GutsRig {
     hand: THREE.Group;
   } {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.273, 0.3, 0);
+    shoulder.position.set(side * 0.385, 0.342, 0);
     chest.add(shoulder);
 
     const upperSkin: THREE.BufferGeometry[] = [];
@@ -797,7 +799,7 @@ export function createGutsModel(): GutsRig {
       ),
     );
     for (const part of [...upperSkin, ...upperLeather]) {
-      part.scale(1.21, armUpperLength / 0.34, 1.2);
+      part.scale(1.40, armUpperLength / 0.34, 1.36);
     }
     attach(shoulder, upperSkin, materials.skin);
     attach(shoulder, upperLeather, materials.leather);
@@ -856,7 +858,7 @@ export function createGutsModel(): GutsRig {
       ),
     );
     for (const part of [...lowerSkin, ...lowerLeather, ...lowerArmor]) {
-      part.scale(1.16, armLowerLength / 0.31, 1.16);
+      part.scale(1.32, armLowerLength / 0.31, 1.30);
     }
     attach(elbow, lowerSkin, materials.skin);
     attach(elbow, lowerLeather, materials.leather);
@@ -868,7 +870,7 @@ export function createGutsModel(): GutsRig {
     const handLeather: THREE.BufferGeometry[] = [];
     const handArmor: THREE.BufferGeometry[] = [];
     createFist(side, [handLeather, handArmor]);
-    for (const part of [...handLeather, ...handArmor]) part.scale(1.12, 1.12, 1.12);
+    for (const part of [...handLeather, ...handArmor]) part.scale(1.19, 1.19, 1.19);
     attach(wrist, handLeather, materials.leather);
     attach(wrist, handArmor, materials.armor);
 
@@ -883,7 +885,7 @@ export function createGutsModel(): GutsRig {
 
   function buildPauldron(side: -1 | 1): THREE.Group {
     const pauldron = new THREE.Group();
-    pauldron.position.set(side * 0.294, 0.325, 0);
+    pauldron.position.set(side * 0.409, 0.369, 0);
     chest.add(pauldron);
     const parts: THREE.BufferGeometry[] = [];
     const dome = createDome(0.235, 0.14, 0.25, 10, 4, C.steel, 0.18);
@@ -929,8 +931,8 @@ export function createGutsModel(): GutsRig {
   // ------------------------------------------------------------------
   // Legs
   // ------------------------------------------------------------------
-  const legUpperLength = 0.52;
-  const legLowerLength = 0.415;
+  const legUpperLength = 0.593;
+  const legLowerLength = 0.478;
 
   function buildLeg(side: -1 | 1): {
     thigh: THREE.Group;
@@ -977,7 +979,7 @@ export function createGutsModel(): GutsRig {
         { color: C.steelDark, segments: 6, uvScale: [1, 1] },
       ),
     );
-    for (const part of [...thighLeather, ...thighArmor]) part.scale(1.1, legUpperLength / 0.45, 1.08);
+    for (const part of [...thighLeather, ...thighArmor]) part.scale(1.23, legUpperLength / 0.45, 1.17);
     attach(thigh, thighLeather, materials.leather);
     attach(thigh, thighArmor, materials.armor);
 
@@ -1015,7 +1017,7 @@ export function createGutsModel(): GutsRig {
     kneeDome.rotateX(Math.PI * 0.55);
     kneeDome.translate(0, -0.075, 0.105);
     kneeArmor.push(kneeDome);
-    for (const part of [...kneeLeather, ...kneeArmor]) part.scale(1.08, legLowerLength / 0.36, 1.08);
+    for (const part of [...kneeLeather, ...kneeArmor]) part.scale(1.16, legLowerLength / 0.36, 1.13);
     attach(knee, kneeLeather, materials.leather);
     attach(knee, kneeArmor, materials.armor);
 

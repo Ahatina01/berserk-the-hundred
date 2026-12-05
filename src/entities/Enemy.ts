@@ -57,6 +57,14 @@ let warningGeometry: THREE.RingGeometry | null = null;
 const ikTarget = new THREE.Vector3();
 const ikPole = new THREE.Vector3();
 const ikQuat = new THREE.Quaternion();
+const weaponUp = new THREE.Vector3(0, 1, 0);
+const weaponDirection = new THREE.Vector3();
+const weaponLocal = new THREE.Quaternion();
+const weaponRoot = new THREE.Quaternion();
+const wristWorld = new THREE.Quaternion();
+const weaponRoll = new THREE.Quaternion();
+const shieldPose = new THREE.Euler();
+
 
 const IDLE_SWORD = {
   shoulderR: [-0.16, -0.05, 0.17] as number[],
@@ -106,6 +114,9 @@ export class Enemy implements LockTarget {
   private attackCooldownTimer = 0;
   private animPhase = 0;
   private poseDt = 0;
+  private bladeYaw = 0;
+  private bladeElevation = 0.75;
+  private bladeTwist = 0;
   private strideX = 0;
   private strideZ = 0;
   private readonly footPlants = [
@@ -815,9 +826,6 @@ export class Enemy implements LockTarget {
     let legR = 0;
     let kneeL = 0.06;
     let kneeR = 0.06;
-    let weaponX = this.typeId === 'spearman' ? Math.PI * 0.5 : 0;
-    let weaponY = 0;
-    let weaponZ = this.typeId === 'heavy' ? -0.08 : 0;
 
     if (this.typeId === 'shieldman') {
       // keep the shield angled toward the enemy's front while fighting
@@ -864,7 +872,6 @@ export class Enemy implements LockTarget {
       if (this.typeId === 'spearman') {
         elbowR = -0.5 - move * 0.2;
         shoulderR = -0.4;
-        weaponX = Math.PI * 0.55;
       }
     } else if (this.state === 'windup') {
       const t = easeInOutCubic(clamp(this.stateTime / this.type.windup, 0, 1));
@@ -874,7 +881,6 @@ export class Enemy implements LockTarget {
         elbowR = -0.4 - t * 0.25;
         shoulderL = -0.6;
         elbowL = -0.7;
-        weaponX = Math.PI * 0.55;
         legL = -0.22 * t;
         legR = 0.16 * t;
       } else if (this.typeId === 'heavy') {
@@ -909,7 +915,6 @@ export class Enemy implements LockTarget {
         elbowR = -0.65 + strike * 0.25;
         shoulderL = -0.6 - strike * 0.4;
         elbowL = -0.7 - strike * 0.1;
-        weaponX = Math.PI * 0.55;
         legL = -0.22 + strike * 0.4;
         legR = 0.16 - strike * 0.28;
       } else if (this.typeId === 'heavy') {
@@ -936,7 +941,6 @@ export class Enemy implements LockTarget {
       if (this.typeId === 'spearman') {
         shoulderR = -1.2 + t * 1.0;
         torsoX = 0.25 - t * 0.2;
-        weaponX = Math.PI * 0.55;
       } else if (this.typeId === 'heavy') {
         shoulderR = -0.2 + t * 0.1;
         shoulderL = 0.0 + t * 0.05;
@@ -1004,25 +1008,116 @@ export class Enemy implements LockTarget {
     apply(rig.legR, legR, 0, 0.055 - legSpread);
     apply(rig.kneeL, kneeL, 0, 0);
     apply(rig.kneeR, kneeR, 0, 0);
-    apply(rig.weapon, weaponX, weaponY, weaponZ);
+    this.poseWeapon(dt);
+    if (rig.shield) {
+      // Preserve the forearm attachment while keeping the shield face toward
+      // the threat as the elbow folds. The pose is relative to the fighter.
+      const guarding = this.state === 'block' || this.state === 'windup';
+      shieldPose.set(guarding ? -0.08 : -0.23, guarding ? -0.08 : -0.26, 0.07);
+      weaponLocal.setFromEuler(shieldPose);
+      rig.elbowL.getWorldQuaternion(wristWorld);
+      rig.shield.quaternion.copy(wristWorld.invert()).multiply(weaponRoot).multiply(weaponLocal);
+    }
+  }
 
-    // Spearmen and axe-men support the shaft with their free hand. Solving the
-    // left arm against a marker on the weapon keeps the grip together through
-    // wind-up, strike and recovery instead of approximating it by angles.
+  private poseWeapon(dt: number): void {
+    const rig = this.rig;
+    const spear = this.typeId === 'spearman';
+    const axe = this.typeId === 'heavy';
+    const shield = this.typeId === 'shieldman';
+
+    // In actor space +Z faces the opponent and +X is the lead hand.
+    // These are blade angles, independent of the shoulder and elbow angles.
+    const guardYaw = spear ? 0.05 : axe ? 0.22 : shield ? 0.39 : 0.30;
+    const guardElevation = spear ? 0.08 : axe ? 0.73 : shield ? 0.69 : 0.83;
+    const windupYaw = spear ? 0.09 : axe ? 0.28 : 1.32;
+    const windupElevation = spear ? 0.06 : axe ? 1.58 : 0.72;
+    const followYaw = spear ? 0.02 : axe ? -0.10 : -1.09;
+    const followElevation = spear ? -0.015 : axe ? -0.31 : 0.04;
+
+    let yaw = guardYaw;
+    let elevation = guardElevation;
+    let handX = spear || axe ? 0.12 : shield ? 0.31 : 0.29;
+    let handY = spear ? 1.23 : axe ? 1.20 : 1.24;
+    let handZ = spear ? 0.42 : axe ? 0.36 : 0.33;
+    let twist = axe ? -0.14 : 0.08;
+
+    const windupX = spear ? 0.17 : axe ? 0.21 : 0.48;
+    const windupY = spear ? 1.24 : axe ? 1.88 : 1.63;
+    const windupZ = spear ? 0.31 : axe ? 0.27 : 0.26;
+    const followX = spear ? 0.10 : axe ? 0.09 : 0.12;
+    const followY = spear ? 1.30 : axe ? 1.19 : 1.24;
+    const followZ = spear ? 0.68 : axe ? 0.57 : 0.53;
+
+    if (this.state === 'windup') {
+      const t = easeInOutCubic(clamp(this.stateTime / this.type.windup, 0, 1));
+      yaw = THREE.MathUtils.lerp(yaw, windupYaw, t);
+      elevation = THREE.MathUtils.lerp(elevation, windupElevation, t);
+      handX = THREE.MathUtils.lerp(handX, windupX, t);
+      handY = THREE.MathUtils.lerp(handY, windupY, t);
+      handZ = THREE.MathUtils.lerp(handZ, windupZ, t);
+      twist -= t * 0.28;
+    } else if (this.state === 'attack') {
+      const t = easeOutCubic(clamp(this.stateTime / this.type.active, 0, 1));
+      yaw = THREE.MathUtils.lerp(windupYaw, followYaw, t);
+      elevation = THREE.MathUtils.lerp(windupElevation, followElevation, t);
+      handX = THREE.MathUtils.lerp(windupX, followX, t);
+      handY = THREE.MathUtils.lerp(windupY, followY, t);
+      handZ = THREE.MathUtils.lerp(windupZ, followZ, t) + Math.sin(t * Math.PI) * 0.11;
+      twist += (t - 0.5) * 0.56;
+    } else if (this.state === 'recover') {
+      const t = easeInOutCubic(clamp(this.stateTime / this.type.recover, 0, 1));
+      yaw = THREE.MathUtils.lerp(followYaw, yaw, t);
+      elevation = THREE.MathUtils.lerp(followElevation, elevation, t);
+      handX = THREE.MathUtils.lerp(followX, handX, t);
+      handY = THREE.MathUtils.lerp(followY, handY, t);
+      handZ = THREE.MathUtils.lerp(followZ, handZ, t);
+      twist += (1 - t) * 0.28;
+    } else {
+      const pace = clamp(Math.hypot(this.strideX, this.strideZ) / this.type.speed, 0, 1);
+      handY += Math.sin(this.animPhase) * pace * 0.045;
+      handZ += Math.cos(this.animPhase) * pace * 0.036;
+      if (this.state === 'block' && shield) {
+        handX += 0.05;
+        handY -= 0.05;
+      }
+    }
+
+    const stiffness = this.state === 'attack' ? 65 : 28;
+    this.bladeYaw = damp(this.bladeYaw, yaw, stiffness, dt);
+    this.bladeElevation = damp(this.bladeElevation, elevation, stiffness, dt);
+    this.bladeTwist = damp(this.bladeTwist, twist, stiffness, dt);
+
+    const horizontal = Math.cos(this.bladeElevation);
+    weaponDirection.set(
+      Math.sin(this.bladeYaw) * horizontal,
+      Math.sin(this.bladeElevation),
+      Math.cos(this.bladeYaw) * horizontal,
+    );
+    rig.root.getWorldQuaternion(weaponRoot);
+    // MAIN grip. Solve after the authored torso pose so a turn cannot pull
+    // the weapon behind the fighter or drag the hand through the chest.
+    ikTarget.set(handX, handY, handZ);
+    rig.root.localToWorld(ikTarget);
+    ikPole.set(0.75, -0.58, 0.20).applyQuaternion(weaponRoot);
+    solveTwoBoneIK({
+      upper: rig.shoulderR, lower: rig.elbowR, end: rig.wristR, targetWorld: ikTarget,
+      upperLength: 0.33 * this.scale, lowerLength: Math.hypot(0.33, 0.01) * this.scale,
+      poleDirection: ikPole, weight: 1,
+    });
+
+    weaponRoll.setFromAxisAngle(weaponUp, this.bladeTwist);
+    weaponLocal.setFromUnitVectors(weaponUp, weaponDirection).multiply(weaponRoll);
+    rig.wristR.getWorldQuaternion(wristWorld);
+    rig.weapon.quaternion.copy(wristWorld.invert()).multiply(weaponRoot).multiply(weaponLocal);
+
     if (rig.twoHanded) {
-      rig.root.updateWorldMatrix(true, true);
       rig.weaponSupport.getWorldPosition(ikTarget);
-      rig.root.getWorldQuaternion(ikQuat);
-      ikPole.set(-1, -0.55, 0.25).applyQuaternion(ikQuat);
+      ikPole.set(-0.78, -0.55, 0.26).applyQuaternion(weaponRoot);
       solveTwoBoneIK({
-        upper: rig.shoulderL,
-        lower: rig.elbowL,
-        end: rig.wristL,
-        targetWorld: ikTarget,
-        upperLength: 0.33 * this.scale,
-        lowerLength: 0.36 * this.scale,
-        poleDirection: ikPole,
-        weight: 1,
+        upper: rig.shoulderL, lower: rig.elbowL, end: rig.wristL, targetWorld: ikTarget,
+        upperLength: 0.33 * this.scale, lowerLength: Math.hypot(0.33, 0.01) * this.scale,
+        poleDirection: ikPole, weight: 1,
       });
     }
   }

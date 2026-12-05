@@ -124,7 +124,7 @@ export class Player {
     // A soft warm fill from the chest keeps the face and armour readable in
     // the moonlight without flattening the whole scene.
     this.heroLight = new THREE.PointLight(0xdfb58f, 2.0, 3.8, 2);
-    this.heroLight.position.set(0, 2.0, 0.5);
+    this.heroLight.position.set(0, PLAYER.height - 0.06, 0.5);
     this.group.add(this.heroLight);
     this.group.name = 'Player';
     this.group.position.set(0, 0, 8);

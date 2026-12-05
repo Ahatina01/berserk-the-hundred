@@ -133,9 +133,9 @@ export const RAGE = {
 };
 
 export const PLAYER = {
-  maxHealth: 200,
-  maxStamina: 100,
-  staminaRegen: 25,
+  maxHealth: 300,
+  maxStamina: 125,
+  staminaRegen: 28.75,
   staminaRegenDelay: 0.7,
   walkSpeed: 4.5,
   runSpeed: 7.3,
@@ -144,8 +144,8 @@ export const PLAYER = {
   acceleration: 46,
   deceleration: 34,
   turnSpeed: 13,
-  capsuleRadius: 0.49,
-  height: 2.06,
+  capsuleRadius: 0.53,
+  height: 2.34,
   hurtInvulnerability: 0.45,
   hurtStagger: 0.23,
   block: {
@@ -507,9 +507,9 @@ export const CAMERA = {
   fov: 60,
   near: 0.1,
   far: 170,
-  distance: 6.7,
+  distance: 7.05,
   minDistance: 1.15,
-  height: 1.52,
+  height: 1.66,
   shoulder: 0.35,
   pitchDefault: 0.33,
   pitchMin: -0.08,

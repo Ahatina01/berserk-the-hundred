@@ -1,8 +1,9 @@
 import { Vector3 } from 'three';
 import { clamp } from '../utils/math';
+import { GREATSWORD_BLADE_WIDTH } from '../models/WeaponModels';
 
 // Half the width of the blade, including its bevels.
-const BLADE_RADIUS = 0.13;
+const BLADE_RADIUS = GREATSWORD_BLADE_WIDTH / 2;
 const MAX_SAMPLE_TRAVEL = 0.06;
 
 export class BladeSweep {

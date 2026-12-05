@@ -27,6 +27,7 @@ export interface EnemyRig {
   kneeR: THREE.Group;
   ankleL: THREE.Object3D;
   ankleR: THREE.Object3D;
+  shield: THREE.Group | null;
   weapon: THREE.Group;
   weaponFist: THREE.Object3D;
   weaponTip: THREE.Object3D;
@@ -106,6 +107,7 @@ interface JointGeometries {
 
 interface Template {
   geometries: JointGeometries;
+  shield: THREE.BufferGeometry | null;
   weaponScale: number;
   supportOffsetY: number;
   twoHanded: boolean;
@@ -319,20 +321,21 @@ function buildTemplate(type: EnemyTypeId, def: EnemyTypeDef, variant: number): T
     return mergeColored(p);
   }
 
-  function forearm(side: number, withShield: boolean): THREE.BufferGeometry {
+  function forearm(): THREE.BufferGeometry {
     const p: THREE.BufferGeometry[] = [];
     addColoredCylinder(p, 0.055, 0.065, 0.26, 5, palette.cloth, 0, -0.13, 0);
     addColoredBox(p, 0.13, 0.24, 0.14, palette.armorDark, 0, -0.16, 0);
     addColoredBox(p, 0.14, 0.05, 0.15, palette.leatherDark, 0, -0.27, 0);
     addColoredBox(p, 0.1, 0.1, 0.1, palette.leatherDark, 0, -0.33, 0.01);
-    if (withShield) addShield(p, variant, palette);
     return mergeColored(p);
   }
 
   const upperArmL = upperArm(-1);
   const upperArmR = upperArm(1);
-  const forearmL = forearm(-1, isShield);
-  const forearmR = forearm(1, false);
+  const gloveAndBracer = forearm();
+  const shieldParts: THREE.BufferGeometry[] = [];
+  if (isShield) addShield(shieldParts, variant, palette);
+  const shieldGeometry = isShield ? mergeColored(shieldParts).translate(0.17, 0.16, -0.14) : null;
 
   // ------------------------------ legs ------------------------------
   function leg(side: number): THREE.BufferGeometry {
@@ -370,16 +373,17 @@ function buildTemplate(type: EnemyTypeId, def: EnemyTypeDef, variant: number): T
       head: mergeColored(headParts),
       upperArmL,
       upperArmR,
-      forearmL,
-      forearmR,
+      forearmL: gloveAndBracer,
+      forearmR: gloveAndBracer,
       legL: leg(-1),
       legR: leg(1),
       shinL: shin(-1),
       shinR: shin(1),
       weapon,
     },
+    shield: shieldGeometry,
     weaponScale: isHeavy ? 1.12 : isSpear ? 1.05 : 1,
-    supportOffsetY: isSpear ? -0.24 : isHeavy ? 0.36 : 0,
+    supportOffsetY: isSpear ? -0.28 : isHeavy ? -0.24 : 0,
     twoHanded: isSpear || isHeavy,
   };
 }
@@ -441,20 +445,27 @@ export function createEnemyModel(type: EnemyTypeId, def: EnemyTypeDef, seed: num
   attachMesh(shoulderR, g.upperArmR);
 
   const elbowL = new THREE.Group();
-  elbowL.position.set(-0.015, -0.33, 0);
+  elbowL.position.set(0, -0.33, 0);
   shoulderL.add(elbowL);
   attachMesh(elbowL, g.forearmL);
+  const shield = template.shield ? new THREE.Group() : null;
+  if (shield && template.shield) {
+    shield.name = 'ShieldSocket';
+    shield.position.set(-0.17, -0.16, 0.14);
+    elbowL.add(shield);
+    attachMesh(shield, template.shield);
+  }
 
   const elbowR = new THREE.Group();
-  elbowR.position.set(0.015, -0.33, 0);
+  elbowR.position.set(0, -0.33, 0);
   shoulderR.add(elbowR);
   attachMesh(elbowR, g.forearmR);
 
   const wristL = new THREE.Object3D();
-  wristL.position.set(0, -0.36, 0.01);
+  wristL.position.set(0, -0.33, 0.01);
   elbowL.add(wristL);
   const wristR = new THREE.Object3D();
-  wristR.position.set(0, -0.36, 0.01);
+  wristR.position.set(0, -0.33, 0.01);
   elbowR.add(wristR);
 
   const legL = new THREE.Group();
@@ -486,24 +497,25 @@ export function createEnemyModel(type: EnemyTypeId, def: EnemyTypeDef, seed: num
 
   const weapon = new THREE.Group();
   weapon.scale.setScalar(template.weaponScale);
-  elbowR.add(weapon);
+  weapon.name = 'WeaponSocket';
+  // The wrist marker is at the center of the glove geometry. Keeping the
+  // socket there lets the blade rotate without moving the grip off the palm.
+  wristR.add(weapon);
   attachMesh(weapon, g.weapon);
-  // Weapon is held at the end of the forearm; this offset places the grip in the hand.
-  weapon.position.set(0, -0.29, 0.02);
-  if (type === 'spearman') weapon.rotation.x = Math.PI * 0.5;
-  if (type === 'heavy') weapon.rotation.z = -0.08;
 
   const weaponFist = new THREE.Object3D();
-  weaponFist.position.set(0, 0, 0);
+  weaponFist.name = 'MainGrip';
   weapon.add(weaponFist);
   const weaponTip = new THREE.Object3D();
-  if (type === 'spearman') weaponTip.position.set(0, 1.7, 0);
-  else if (type === 'heavy') weaponTip.position.set(0, 1.15, 0);
-  else weaponTip.position.set(0, 1.05, 0);
+  weaponTip.name = 'WeaponTip';
+  if (type === 'spearman') weaponTip.position.set(0, 1.68, 0);
+  else if (type === 'heavy') weaponTip.position.set(0.26, 1.26, 0.01);
+  else weaponTip.position.set(0, 1.08, 0);
   weapon.add(weaponTip);
 
   // Second-hand grip marker on the shaft, used by the left-arm IK.
   const weaponSupport = new THREE.Object3D();
+  weaponSupport.name = 'SupportGrip';
   weaponSupport.position.set(0, template.supportOffsetY, 0);
   weapon.add(weaponSupport);
 
@@ -527,6 +539,7 @@ export function createEnemyModel(type: EnemyTypeId, def: EnemyTypeDef, seed: num
     kneeR,
     ankleL,
     ankleR,
+    shield,
     weapon,
     weaponFist,
     weaponTip,
@@ -538,7 +551,8 @@ export function createEnemyModel(type: EnemyTypeId, def: EnemyTypeDef, seed: num
 
 export function disposeEnemyModelCache(): void {
   for (const template of templateCache.values()) {
-    for (const geometry of Object.values(template.geometries)) geometry.dispose();
+    for (const geometry of new Set(Object.values(template.geometries))) geometry.dispose();
+    template.shield?.dispose();
   }
   templateCache.clear();
 }
