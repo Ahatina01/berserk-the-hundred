@@ -22,13 +22,13 @@ export interface GreatswordModel {
   gripOff: THREE.Object3D;
   bladeBase: THREE.Object3D;
   bladeTip: THREE.Object3D;
-  /** Distance from the central grip to the point of the blade. */
+  /** Length of the steel from the base to the point. */
   bladeLength: number;
 }
 
 /**
  * Creates the Golden Age greatsword. Unlike the Dragon Slayer it is a long,
- * tapered two-handed blade, roughly as tall as Guts himself. The cross-section
+ * tapered two-handed blade, with a long two-handed hilt. The cross-section
  * uses distinct bevel planes and a raised central ridge so the blade reads as
  * forged steel instead of a rectangular slab.
  */
@@ -37,7 +37,7 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
   group.name = 'GoldenAgeGreatsword';
 
   const parts: THREE.BufferGeometry[] = [];
-  const bladeLength = 1.36;
+  const bladeLength = 1.73;
   const bladeBaseY = 0.25;
   const guardY = 0.21;
 
@@ -45,9 +45,9 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
   // Blade — custom lofted cross-section
   // ------------------------------------------------------------------
   const sections = [
-    { y: 0.0, width: 0.205, thickness: 0.052 },
-    { y: 0.16, width: 0.232, thickness: 0.056 },
-    { y: bladeLength * 0.55, width: 0.188, thickness: 0.046 },
+    { y: 0.0, width: 0.245, thickness: 0.068 },
+    { y: 0.16, width: 0.26, thickness: 0.072 },
+    { y: bladeLength * 0.55, width: 0.215, thickness: 0.06 },
     { y: bladeLength * 0.82, width: 0.13, thickness: 0.035 },
     { y: bladeLength * 0.95, width: 0.065, thickness: 0.023 },
     { y: bladeLength, width: 0.008, thickness: 0.008 },
@@ -107,7 +107,7 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
       const b = r * pointCount + next;
       const cIdx = (r + 1) * pointCount + p;
       const d = (r + 1) * pointCount + next;
-      indices.push(a, cIdx, b, b, cIdx, d);
+      indices.push(a, b, cIdx, b, d, cIdx);
     }
   }
   // base cap
@@ -139,31 +139,22 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
   bladeGeo.translate(0, bladeBaseY, 0);
   parts.push(bladeGeo);
 
-  // Fuller grooves & scratches are shallow plates on both faces.
+  // Shallow score marks follow the thickness of the face at each ring.
   for (const side of [-1, 1]) {
-    addColoredBox(
-      parts,
-      0.018,
-      bladeLength * 0.62,
-      0.004,
-      0x5e6972,
-      0,
-      bladeBaseY + bladeLength * 0.46,
-      side * 0.027,
-    );
-    addColoredBox(parts, 0.1, 0.004, 0.003, 0x4b545c, 0.03, bladeBaseY + 0.36, side * 0.027, 0.2, 0, 0);
-    addColoredBox(parts, 0.07, 0.004, 0.003, 0x4b545c, -0.035, bladeBaseY + 0.63, side * 0.027, -0.35, 0, 0);
-    addColoredBox(parts, 0.06, 0.004, 0.003, 0x4b545c, 0.02, bladeBaseY + 1.0, side * 0.027, 0.5, 0, 0);
+    for (const section of sections.slice(1, 4)) {
+      addColoredBox(
+        parts, section.width * 0.19, 0.004, 0.003, 0x59636c,
+        side * section.width * 0.09, bladeBaseY + section.y, side * section.thickness * 0.49,
+        0, 0, side * 0.24,
+      );
+    }
   }
-  // chipped edge marks
-  addColoredBox(parts, 0.025, 0.06, 0.035, 0x4f5961, -0.105, bladeBaseY + 0.78, 0, 0, 0, 0.25);
-  addColoredBox(parts, 0.022, 0.04, 0.03, 0x4f5961, 0.09, bladeBaseY + 1.05, 0, 0, 0, -0.35);
 
   // ------------------------------------------------------------------
   // Guard
   // ------------------------------------------------------------------
   addColoredBox(parts, 0.16, 0.09, 0.13, 0x434b53, 0, guardY, 0);
-  addColoredBox(parts, 0.4, 0.05, 0.11, GUARD, 0, guardY + 0.035, 0, 0, 0, 0);
+  addColoredBox(parts, 0.46, 0.068, 0.13, GUARD, 0, guardY + 0.035, 0, 0, 0, 0);
   addColoredBox(parts, 0.11, 0.08, 0.14, 0x3a424a, 0, guardY + 0.015, 0);
   addColoredBox(parts, 0.05, 0.1, 0.14, BRASS, -0.16, guardY + 0.04, 0);
   addColoredBox(parts, 0.05, 0.1, 0.14, BRASS, 0.16, guardY + 0.04, 0);
@@ -193,12 +184,12 @@ export function createGoldenAgeGreatsword(): GreatswordModel {
   // The central grip and second hand positions are markers, not animated bones.
   const gripMain = new THREE.Object3D();
   gripMain.name = 'SwordGripMain';
-  gripMain.position.set(0, 0.07, 0);
+  gripMain.position.set(0, 0.085, 0);
   group.add(gripMain);
 
   const gripOff = new THREE.Object3D();
   gripOff.name = 'SwordGripOffhand';
-  gripOff.position.set(0, -0.12, 0);
+  gripOff.position.set(0, -0.155, 0);
   group.add(gripOff);
 
   const bladeBase = new THREE.Object3D();

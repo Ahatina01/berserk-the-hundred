@@ -411,7 +411,7 @@ export function createGutsModel(): GutsRig {
   root.position.y = 0.05;
 
   const hips = new THREE.Group();
-  hips.position.set(0, 0.99, 0);
+  hips.position.set(0, 1.06, 0);
   root.add(hips);
 
   // ------------------------------------------------------------------
@@ -655,6 +655,9 @@ export function createGutsModel(): GutsRig {
     stud.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     chestArmor.push(stud);
   }
+  for (const part of [...chestCloth, ...chestArmor, ...chestLeather]) {
+    part.scale(1.16, 1, 1.1);
+  }
   attach(chest, chestCloth, materials.cloth);
   attach(chest, chestArmor, materials.armor);
   attach(chest, chestLeather, materials.leather);
@@ -670,8 +673,8 @@ export function createGutsModel(): GutsRig {
   neckSkin.push(
     createLoft(
       [
-        tuneRing({ y: -0.02, width: 0.12, depth: 0.11, z: 0 }),
-        tuneRing({ y: 0.07, width: 0.095, depth: 0.09, z: 0.005 }),
+        tuneRing({ y: -0.02, width: 0.15, depth: 0.135, z: 0 }),
+        tuneRing({ y: 0.07, width: 0.124, depth: 0.116, z: 0.005 }),
       ],
       { color: C.skinShadow, segments: 8, uvScale: [1, 1] },
     ),
@@ -789,8 +792,8 @@ export function createGutsModel(): GutsRig {
   // ------------------------------------------------------------------
   // Arms
   // ------------------------------------------------------------------
-  const armUpperLength = 0.34;
-  const armLowerLength = 0.31;
+  const armUpperLength = 0.38;
+  const armLowerLength = 0.35;
 
   function buildArm(side: -1 | 1): {
     shoulder: THREE.Group;
@@ -799,7 +802,7 @@ export function createGutsModel(): GutsRig {
     hand: THREE.Group;
   } {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.245, 0.3, 0);
+    shoulder.position.set(side * 0.273, 0.3, 0);
     chest.add(shoulder);
 
     const upperSkin: THREE.BufferGeometry[] = [];
@@ -826,6 +829,9 @@ export function createGutsModel(): GutsRig {
         { color: C.leatherDark, segments: 8, capTop: false, capBottom: false, uvScale: [2, 1] },
       ),
     );
+    for (const part of [...upperSkin, ...upperLeather]) {
+      part.scale(1.21, armUpperLength / 0.34, 1.2);
+    }
     attach(shoulder, upperSkin, materials.skin);
     attach(shoulder, upperLeather, materials.leather);
 
@@ -882,6 +888,9 @@ export function createGutsModel(): GutsRig {
         { color: C.leatherDark, segments: 8, capTop: false, capBottom: false, uvScale: [2, 1] },
       ),
     );
+    for (const part of [...lowerSkin, ...lowerLeather, ...lowerArmor]) {
+      part.scale(1.16, armLowerLength / 0.31, 1.16);
+    }
     attach(elbow, lowerSkin, materials.skin);
     attach(elbow, lowerLeather, materials.leather);
     attach(elbow, lowerArmor, materials.armor);
@@ -892,6 +901,7 @@ export function createGutsModel(): GutsRig {
     const handLeather: THREE.BufferGeometry[] = [];
     const handArmor: THREE.BufferGeometry[] = [];
     createFist(side, [handLeather, handArmor]);
+    for (const part of [...handLeather, ...handArmor]) part.scale(1.12, 1.12, 1.12);
     attach(wrist, handLeather, materials.leather);
     attach(wrist, handArmor, materials.armor);
 
@@ -906,7 +916,7 @@ export function createGutsModel(): GutsRig {
 
   function buildPauldron(side: -1 | 1): THREE.Group {
     const pauldron = new THREE.Group();
-    pauldron.position.set(side * 0.265, 0.325, 0);
+    pauldron.position.set(side * 0.294, 0.325, 0);
     chest.add(pauldron);
     const parts: THREE.BufferGeometry[] = [];
     const dome = createDome(0.235, 0.14, 0.25, 10, 4, C.steel, 0.18);
@@ -952,8 +962,8 @@ export function createGutsModel(): GutsRig {
   // ------------------------------------------------------------------
   // Legs
   // ------------------------------------------------------------------
-  const legUpperLength = 0.45;
-  const legLowerLength = 0.36;
+  const legUpperLength = 0.49;
+  const legLowerLength = 0.39;
 
   function buildLeg(side: -1 | 1): {
     thigh: THREE.Group;
@@ -1000,6 +1010,7 @@ export function createGutsModel(): GutsRig {
         { color: C.steelDark, segments: 6, uvScale: [1, 1] },
       ),
     );
+    for (const part of [...thighLeather, ...thighArmor]) part.scale(1.1, legUpperLength / 0.45, 1.08);
     attach(thigh, thighLeather, materials.leather);
     attach(thigh, thighArmor, materials.armor);
 
@@ -1037,6 +1048,7 @@ export function createGutsModel(): GutsRig {
     kneeDome.rotateX(Math.PI * 0.55);
     kneeDome.translate(0, -0.075, 0.105);
     kneeArmor.push(kneeDome);
+    for (const part of [...kneeLeather, ...kneeArmor]) part.scale(1.08, legLowerLength / 0.36, 1.08);
     attach(knee, kneeLeather, materials.leather);
     attach(knee, kneeArmor, materials.armor);
 

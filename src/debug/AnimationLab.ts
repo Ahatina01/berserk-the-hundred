@@ -7,7 +7,11 @@ import {
   type GutsAnimState,
   type HurtKind,
 } from '../animation/GutsAnimator';
-import { PLAYER } from '../config/gameConfig';
+import { ENEMY_TYPES, PLAYER } from '../config/gameConfig';
+import { BladeSweep } from '../combat/BladeSweep';
+import { createEnemyModel } from '../models/EnemyModel';
+import { SamsonModel } from '../models/SamsonModel';
+import { clamp, TAU } from '../utils/math';
 
 type ClipKind = 'idle' | 'move' | 'block' | 'attack' | 'dodge' | 'hurt' | 'death' | 'victory';
 
@@ -115,23 +119,32 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
   scene.add(rig.root);
   const animator = new GutsAnimator(rig);
 
-  // Dummy target used by the hitbox overlay.
   const dummy = new THREE.Group();
-  const dummyBody = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.42, 1.05, 4, 8),
-    new THREE.MeshBasicMaterial({ color: 0xb4503c, transparent: true, opacity: 0.12, depthWrite: false }),
-  );
-  dummyBody.position.y = 0.95;
-  dummy.add(dummyBody);
-  const dummyRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.42, 0.46, 24),
-    new THREE.MeshBasicMaterial({ color: 0xb4503c, transparent: true, opacity: 0.5, side: THREE.DoubleSide }),
-  );
-  dummyRing.rotation.x = -Math.PI * 0.5;
-  dummyRing.position.y = 0.02;
-  dummy.add(dummyRing);
-  dummy.position.set(1.25, 0, 1.9);
   scene.add(dummy);
+  const targetRadius = ENEMY_TYPES.swordsman.radius;
+  const targets = Array.from({ length: 5 }, (_, i) => {
+    const soldier = createEnemyModel('swordsman', ENEMY_TYPES.swordsman, 100 + i);
+    const height = 1.76 * soldier.scale;
+    const capsule = new THREE.Mesh(
+      new THREE.CapsuleGeometry(targetRadius, height - 2 * targetRadius, 4, 8),
+      new THREE.MeshBasicMaterial({ color: 0xb4503c, transparent: true, opacity: 0.22, depthWrite: false }),
+    );
+    capsule.position.y = height * 0.5;
+    dummy.add(capsule);
+    return { capsule, ground: capsule.position.clone().setY(0), height };
+  });
+  const comparison = new THREE.Group();
+  const soldier = createEnemyModel('swordsman', ENEMY_TYPES.swordsman, 100);
+  soldier.root.position.x = -1.55;
+  const samson = new SamsonModel();
+  samson.group.position.x = 2.15;
+  comparison.add(soldier.root, samson.group);
+  comparison.visible = false;
+  scene.add(comparison);
+  const sweep = new BladeSweep();
+  const previousBase = new THREE.Vector3();
+  const previousTip = new THREE.Vector3();
+  const hits = new Set<number>();
 
   // Skeleton points and bones.
   const joints = [
@@ -259,12 +272,14 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
         <button data-cam="three">3/4</button>
         <button data-cam="side">SIDE</button>
         <button data-cam="back">BACK</button>
+        <button data-cam="game">GAME</button>
       </div>
       <div class="checks">
         <label><input id="skeleton" type="checkbox"> Skeleton</label>
         <label><input id="grips" type="checkbox" checked> Grip markers</label>
         <label><input id="trailCheck" type="checkbox" checked> Blade trail</label>
-        <label><input id="hitbox" type="checkbox"> Hitbox / target</label>
+        <label><input id="hitbox" type="checkbox"> Blade / targets</label>
+        <label><input id="comparison" type="checkbox"> Compare fighters</label>
         <label><input id="groundCheck" type="checkbox" checked> Ground</label>
         <label><input id="turntable" type="checkbox"> Turntable</label>
       </div>
@@ -305,7 +320,7 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
   let celebrating = false;
   let cameraYaw = 0.55;
   let cameraPitch = 0.18;
-  let cameraDistance = 4.4;
+  let cameraDistance = 5.7;
   let dragging = false;
   let lastPointerX = 0;
   let lastPointerY = 0;
@@ -322,6 +337,7 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
       const mode = button.dataset.cam;
       if (mode === 'front') setCamera(0, 0.15);
       else if (mode === 'three') setCamera(0.55, 0.18);
+      else if (mode === 'game') setCamera(Math.PI + 0.08, 0.33);
       else if (mode === 'side') setCamera(Math.PI * 0.5, 0.12);
       else setCamera(Math.PI, 0.15);
     });
@@ -387,8 +403,27 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
     }
   });
 
+  ui.querySelector<HTMLInputElement>('#comparison')!.addEventListener('change', (event) => {
+    comparison.visible = (event.currentTarget as HTMLInputElement).checked;
+    if (comparison.visible) setCamera(0, 0.08);
+  });
+
+  function resetHits(): void {
+    hits.clear();
+    for (const { capsule } of targets) capsule.material.color.setHex(0xb4503c);
+  }
+
   function resetClip(): void {
     animator.reset();
+    resetHits();
+    targets.forEach(({ capsule, ground }, i) => {
+      const spinning = clip.attackKind === 'spin';
+      const angle = spinning ? i * TAU / targets.length : (i - 2) * 0.46;
+      const distance = spinning ? 1.65 : 2.15;
+      ground.set(Math.sin(angle) * distance, 0, Math.cos(angle) * distance);
+      capsule.position.x = ground.x;
+      capsule.position.z = ground.z;
+    });
     elapsed = 0;
     attackElapsed = 0;
     comboIndex = clip.comboIndex ?? 0;
@@ -462,15 +497,29 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
       dt = stepRequest;
       stepRequest = 0;
     }
+    const previousElapsed = attackElapsed;
+    let newSwing = false;
     if (dt > 0) {
       elapsed += dt;
       if (clip.kind === 'attack') {
         attackElapsed += dt;
-        const total = attackTotal();
-        if (attackElapsed >= total) {
+        const def = getAttackDef()!;
+        const activeEnd = def.windup + def.active;
+        const comboLink = clip.id === 'combo' && comboIndex < 2;
+        if (attackElapsed >= (comboLink ? activeEnd + 0.15 : attackTotal())) {
           if (clip.id === 'combo') comboIndex = (comboIndex + 1) % 3;
           attackElapsed = 0;
+          newSwing = true;
+          resetHits();
+          if (comboIndex === 0) rig.root.position.z = 0;
+        } else {
+          const start = def.windup * 0.8;
+          const movementTime = Math.max(0, Math.min(attackElapsed, activeEnd) - Math.max(previousElapsed, start));
+          rig.root.position.z += movementTime * def.lunge / (activeEnd - start);
         }
+        rig.root.rotation.y = clip.attackKind === 'spin'
+          ? TAU * clamp((attackElapsed - def.windup) / def.active, 0, 1)
+          : 0;
       } else if (clip.kind === 'dodge') {
         if (elapsed > 0.4) elapsed = 0;
       } else if (clip.kind === 'hurt') {
@@ -520,6 +569,20 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
     // Blade segment and optional trajectory.
     const base = rig.swordBase.getWorldPosition(new THREE.Vector3());
     const tip = rig.swordTip.getWorldPosition(new THREE.Vector3());
+    const attack = input.attackDef;
+    if (dt > 0 && !newSwing && attack && previousElapsed < attack.windup + attack.active && attackElapsed >= attack.windup) {
+      sweep.set(previousBase, previousTip, base, tip,
+        clamp((attack.windup - previousElapsed) / dt, 0, 1),
+        clamp((attack.windup + attack.active - previousElapsed) / dt, 0, 1),
+      );
+      targets.forEach(({ capsule, ground, height }, i) => {
+        if (hits.has(i) || !sweep.intersects(ground, targetRadius, height)) return;
+        hits.add(i);
+        capsule.material.color.setHex(0xead276);
+      });
+    }
+    previousBase.copy(base);
+    previousTip.copy(tip);
     const bladePos = bladeGeo.getAttribute('position') as THREE.BufferAttribute;
     bladePos.setXYZ(0, base.x, base.y, base.z);
     bladePos.setXYZ(1, tip.x, tip.y, tip.z);
@@ -543,12 +606,15 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
     trailGeo.getAttribute('position').needsUpdate = true;
 
     // Camera.
-    const target = new THREE.Vector3(0, 1.02, 0);
+    const target = comparison.visible
+      ? new THREE.Vector3(0.28, 1.96, 0)
+      : new THREE.Vector3(0, 1.07, rig.root.position.z * 0.55);
+    const distance = comparison.visible ? Math.max(cameraDistance, 8.6) : cameraDistance;
     const cosPitch = Math.cos(cameraPitch);
     camera.position.set(
-      target.x + Math.sin(cameraYaw) * cosPitch * cameraDistance,
-      target.y + Math.sin(cameraPitch) * cameraDistance + 0.1,
-      target.z + Math.cos(cameraYaw) * cosPitch * cameraDistance,
+      target.x + Math.sin(cameraYaw) * cosPitch * distance,
+      target.y + Math.sin(cameraPitch) * distance + 0.1,
+      target.z + Math.cos(cameraYaw) * cosPitch * distance,
     );
     camera.lookAt(target);
     renderer.render(scene, camera);
@@ -563,6 +629,7 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
       `<b>ATTACK</b> ${def ? `${def.id} ${attackElapsed.toFixed(2)} / ${attackTotal().toFixed(2)}s` : '—'}`,
       `<b>GRIP</b> L ${gripL.toFixed(3)}m · R ${gripR.toFixed(3)}m`,
       `<b>BLADE</b> ${base.distanceTo(tip).toFixed(2)}m`,
+      `<b>TARGETS</b> ${hits.size} / ${targets.length}`,
     ].join('<br>');
   }
 

@@ -28,9 +28,7 @@ export interface GutsAnimationInput {
   deathTime: number;
   preview: boolean;
   onGround: boolean;
-  /** World-space terrain height under each foot, when available. */
-  footGroundL?: number;
-  footGroundR?: number;
+  groundHeight?: (x: number, z: number) => number;
 }
 
 type Vec3 = [number, number, number];
@@ -224,6 +222,10 @@ export class GutsAnimator {
   private readonly swordWorldQuat = new THREE.Quaternion();
   private readonly handWorldTarget = new THREE.Quaternion();
   private readonly footTarget = new THREE.Vector3();
+  private readonly feet = [
+    { anchor: new THREE.Vector3(), planted: false, hasAnchor: false },
+    { anchor: new THREE.Vector3(), planted: false, hasAnchor: false },
+  ];
   private readonly footWorld = new THREE.Vector3();
   private readonly rootQuat = new THREE.Quaternion();
   private readonly rootPos = new THREE.Vector3();
@@ -264,6 +266,7 @@ export class GutsAnimator {
 
   reset(): void {
     this.phase = 0;
+    this.clearFootPlants();
     this.time = 0;
     this.smoothedSpeed = 0;
     this.gripWeight = 0;
@@ -287,10 +290,8 @@ export class GutsAnimator {
     this.smoothedSpeed = damp(this.smoothedSpeed, input.speed, 8, dt);
 
     // Match the stride cycle to the real distance travelled. The gait phase is
-    // shared by the pose builder and the foot IK, so a planted foot stays put
-    // while the root moves instead of skating over the ground.
+    // shared by the pose builder and the stance/swing transitions.
     if (this.smoothedSpeed > 0.08) {
-      const direction = input.localMoveZ < -0.15 ? -1 : 1;
       const speedT = clamp((this.smoothedSpeed - 2) / 8, 0, 1);
       this.stanceFraction = 0.62 - speedT * 0.26;
       this.stepAmplitude = clamp(0.17 + this.smoothedSpeed * 0.018, 0.2, 0.34);
@@ -299,7 +300,7 @@ export class GutsAnimator {
         0.16,
         0.5,
       );
-      this.phase += (dt / this.gaitCycle) * TAU * direction;
+      this.phase += (dt / this.gaitCycle) * TAU;
     } else {
       this.phase = damp(this.phase, Math.round(this.phase / TAU) * TAU, 4, dt);
     }
@@ -351,6 +352,8 @@ export class GutsAnimator {
       (input.state === 'idle' || input.state === 'move' || input.state === 'block' || input.preview)
     ) {
       this.solveFootIK(input);
+    } else {
+      this.clearFootPlants();
     }
     this.rig.root.updateMatrixWorld(true);
 
@@ -735,7 +738,7 @@ export class GutsAnimator {
     const active = Math.max(0.01, def.active);
     const recover = Math.max(0.01, def.recover);
     const activeEnd = windup + active;
-    const strikeEnd = windup + active * 0.56;
+    const strikeEnd = windup + active * 0.64;
 
     copyPose(this.windupPose, this.basePose);
     copyPose(this.strikePose, this.basePose);
@@ -748,7 +751,7 @@ export class GutsAnimator {
       t = easeInOutCubic(clamp(elapsed / windup, 0, 1));
       phase = 'windup';
     } else if (elapsed < strikeEnd) {
-      t = easeOutCubic(clamp((elapsed - windup) / Math.max(0.01, strikeEnd - windup), 0, 1));
+      t = easeInOutCubic(clamp((elapsed - windup) / Math.max(0.01, strikeEnd - windup), 0, 1));
       phase = 'strike';
     } else if (elapsed < activeEnd) {
       t = easeOutCubic(clamp((elapsed - strikeEnd) / Math.max(0.01, activeEnd - strikeEnd), 0, 1));
@@ -841,9 +844,9 @@ export class GutsAnimator {
     strike.weaponPos[0] = 0.02;
     strike.weaponPos[1] = -0.015;
     strike.weaponPos[2] = 0.34;
-    strike.weaponDir[0] = -0.86;
-    strike.weaponDir[1] = 0.12;
-    strike.weaponDir[2] = 0.36;
+    strike.weaponDir[0] = -0.35;
+    strike.weaponDir[1] = 0.06;
+    strike.weaponDir[2] = 0.94;
     strike.weaponRoll = -0.08;
     strike.pauldronL[0] = 0.02;
     strike.cape[0] = 0.22;
@@ -915,9 +918,9 @@ export class GutsAnimator {
     strike.weaponPos[0] = 0.1;
     strike.weaponPos[1] = 0.01;
     strike.weaponPos[2] = 0.33;
-    strike.weaponDir[0] = 0.82;
-    strike.weaponDir[1] = 0.2;
-    strike.weaponDir[2] = 0.52;
+    strike.weaponDir[0] = 0.36;
+    strike.weaponDir[1] = 0.25;
+    strike.weaponDir[2] = 0.9;
     strike.weaponRoll = 0.18;
     strike.cape[0] = 0.24;
     strike.gripTarget = 1;
@@ -1188,12 +1191,13 @@ export class GutsAnimator {
     object.rotation.z = damp(object.rotation.z, target[2], lambda, dt);
   }
 
-  /**
-   * Foot planting pass. Stance feet move backwards through root space at the
-   * exact speed the root travels forward, so the sole stays fixed in world
-   * space. Swing feet follow a lifted arc. Both legs are then solved with the
-   * same analytic two-bone solver as the arms.
-   */
+  private clearFootPlants(): void {
+    for (const foot of this.feet) {
+      foot.planted = false;
+      foot.hasAnchor = false;
+    }
+  }
+
   private solveFootIK(input: GutsAnimationInput): void {
     const rig = this.rig;
     rig.root.getWorldPosition(this.rootPos);
@@ -1216,8 +1220,9 @@ export class GutsAnimator {
       const offset = side < 0 ? 0 : 0.5;
       const u = ((this.phase / TAU + offset) % 1 + 1) % 1;
 
-      const ground = side < 0 ? input.footGroundL : input.footGroundR;
-      const baseY = ground !== undefined ? ground + 0.17 - this.rootPos.y : 0.12;
+      const foot = this.feet[side < 0 ? 0 : 1];
+      const planted = moving && u < stance;
+      const swingProgress = clamp((u - stance) / (1 - stance), 0, 1);
       let targetX = side * stanceWidth;
       let targetZ = side < 0 ? 0.035 : -0.02;
       let lift = 0;
@@ -1240,8 +1245,23 @@ export class GutsAnimator {
       }
       if (block) targetZ += 0.02;
 
-      this.footTarget.set(targetX, baseY + lift, targetZ);
+      this.footTarget.set(targetX, 0.17, targetZ);
       this.footTarget.applyQuaternion(this.rootQuat).add(this.rootPos);
+      if (input.groundHeight) {
+        this.footTarget.y = input.groundHeight(this.footTarget.x, this.footTarget.z) + 0.17;
+        if (planted) {
+          if (!foot.planted) foot.anchor.copy(this.footTarget);
+          foot.hasAnchor = true;
+          this.footTarget.copy(foot.anchor);
+        } else if (moving && foot.hasAnchor) {
+          this.footTarget.lerp(foot.anchor, 1 - easeInOutCubic(swingProgress));
+          this.footTarget.y = input.groundHeight(this.footTarget.x, this.footTarget.z) + 0.17;
+        } else {
+          foot.hasAnchor = false;
+        }
+        foot.planted = planted;
+      }
+      this.footTarget.y += lift;
       this.kneePole.set(side * 0.18, 0, 1).applyQuaternion(this.rootQuat).normalize();
       this.footQuat.copy(this.rootQuat).multiply(qDir.setFromAxisAngle(X_AXIS, pitch));
       solveTwoBoneIK({

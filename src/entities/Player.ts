@@ -18,6 +18,7 @@ import {
   shortestAngle,
   TAU,
 } from '../utils/math';
+import { BladeSweep } from '../combat/BladeSweep';
 import type { DamageResult, LockTarget, PlayerHurtResult } from '../combat/types';
 import { createBlobShadow } from '../effects/BlobShadow';
 import { GutsAnimator, type GutsAnimationInput, type GutsAnimState } from '../animation/GutsAnimator';
@@ -73,7 +74,10 @@ export class Player {
   private turnRate = 0;
   private lastYaw = Math.PI;
   private attackHitWindow = false;
-  private hasPreviousBlade = false;
+  private readonly stepStart = new THREE.Vector3();
+  private readonly bladeSweep = new BladeSweep();
+  private sweepStart = 0;
+  private sweepEnd = 1;
   private readonly previousBladeBase = new THREE.Vector3();
   private readonly previousBladeTip = new THREE.Vector3();
   private readonly bladeBaseWorld = new THREE.Vector3();
@@ -157,7 +161,6 @@ export class Player {
     this.hitTargets.clear();
     this.stepDistance = 0;
     this.attackHitWindow = false;
-    this.hasPreviousBlade = false;
     this.blockRecoilTimer = 0;
     this.turnRate = 0;
     this.lastYaw = this.yaw;
@@ -254,6 +257,12 @@ export class Player {
     if (hasMoveInput) this.moveDirection.normalize();
 
     this.sprinting = false;
+    this.stepStart.copy(this.group.position);
+
+    if (this.state === 'attack') {
+      this.rig.swordBase.getWorldPosition(this.previousBladeBase);
+      this.rig.swordTip.getWorldPosition(this.previousBladeTip);
+    }
 
     if (this.state === 'attack') {
       this.updateAttack(dt, input, cameraYaw, ctx, locked);
@@ -409,16 +418,16 @@ export class Player {
       this.queuedCombo = true;
     }
 
-    // Slow, readable lunge synchronized with the strike.
-    if (this.attackElapsed > def.windup * 0.8 && this.attackElapsed < activeEnd) {
-      const denominator = Math.max(0.05, activeEnd - def.windup * 0.8);
-      const lungeStep = (def.lunge * dt) / denominator;
-      this.group.position.x += Math.sin(this.yaw) * lungeStep;
-      this.group.position.z += Math.cos(this.yaw) * lungeStep;
-    }
+    const lungeStart = def.windup * 0.8;
+    const lungeTime = Math.max(0, Math.min(this.attackElapsed, activeEnd) - Math.max(wasElapsed, lungeStart));
+    const lungeStep = def.lunge * lungeTime / (activeEnd - lungeStart);
+    this.group.position.x += Math.sin(this.yaw) * lungeStep;
+    this.group.position.z += Math.cos(this.yaw) * lungeStep;
 
-    if (this.attackElapsed >= activeStart && this.attackElapsed <= activeEnd) {
+    if (wasElapsed < activeEnd && this.attackElapsed >= activeStart) {
       this.attackHitWindow = true;
+      this.sweepStart = clamp((activeStart - wasElapsed) / dt, 0, 1);
+      this.sweepEnd = clamp((activeEnd - wasElapsed) / dt, 0, 1);
       this.attackTrailActive = true;
       if (this.attackKind === 'spin' && this.attackElapsed - dt < activeStart) {
         ctx.effects.dustBurst(this.group.position.x, this.group.position.y, this.group.position.z, 26, 1.8, 2.2);
@@ -446,7 +455,7 @@ export class Player {
 
     if (this.attackKind === 'spin') {
       const t = clamp((this.attackElapsed - activeStart) / Math.max(0.01, def.active), 0, 1);
-      this.spinAngle = easeOutCubic(t) * TAU;
+      this.spinAngle = t * TAU;
     } else {
       this.spinAngle = damp(this.spinAngle, 0, 25, dt);
     }
@@ -516,7 +525,6 @@ export class Player {
     this.swingSoundPlayed = false;
     this.attackTrailActive = false;
     this.attackHitWindow = false;
-    this.hasPreviousBlade = false;
     this.hitTargets.clear();
     this.attackHitstopTriggered = false;
     this.spinAngle = 0;
@@ -534,68 +542,20 @@ export class Player {
     this.rig.swordBase.getWorldPosition(this.bladeBaseWorld);
     this.rig.swordTip.getWorldPosition(this.bladeTipWorld);
 
-    const samplePoints = [0.12, 0.26, 0.4, 0.54, 0.68, 0.82, 0.94, 1.0];
-    const hasPrevious = this.hasPreviousBlade;
-    const checkBlade = (px: number, py: number, pz: number, radius: number, centerHeight: number): boolean => {
-      const centerY = py + centerHeight;
-      const maxDistSq = (radius + 0.58) * (radius + 0.58);
-      for (let s = 0; s < samplePoints.length; s++) {
-        const t = samplePoints[s];
-        const cx = this.bladeBaseWorld.x + (this.bladeTipWorld.x - this.bladeBaseWorld.x) * t;
-        const cy = this.bladeBaseWorld.y + (this.bladeTipWorld.y - this.bladeBaseWorld.y) * t;
-        const cz = this.bladeBaseWorld.z + (this.bladeTipWorld.z - this.bladeBaseWorld.z) * t;
-        let dx = cx - px;
-        let dy = cy - centerY;
-        let dz = cz - pz;
-        if (dx * dx + dy * dy + dz * dz <= maxDistSq) return true;
-
-        if (hasPrevious) {
-          const bx = this.previousBladeBase.x + (this.previousBladeTip.x - this.previousBladeBase.x) * t;
-          const by = this.previousBladeBase.y + (this.previousBladeTip.y - this.previousBladeBase.y) * t;
-          const bz = this.previousBladeBase.z + (this.previousBladeTip.z - this.previousBladeBase.z) * t;
-          dx = bx - px;
-          dy = by - centerY;
-          dz = bz - pz;
-          if (dx * dx + dy * dy + dz * dz <= maxDistSq) return true;
-          dx = (cx + bx) * 0.5 - px;
-          dy = (cy + by) * 0.5 - centerY;
-          dz = (cz + bz) * 0.5 - pz;
-          if (dx * dx + dy * dy + dz * dz <= maxDistSq) return true;
-        }
-      }
-      return false;
-    };
+    this.bladeSweep.set(
+      this.previousBladeBase, this.previousBladeTip,
+      this.bladeBaseWorld, this.bladeTipWorld,
+      this.sweepStart, this.sweepEnd,
+    );
 
     let connected = false;
     let blockedAny = false;
     const damage = def.damage * this.damageMultiplier;
     const heavy = this.attackKind !== 'normal';
 
-    const spinSweep = this.attackKind === 'spin';
-    const bladeMidX = (this.bladeTipWorld.x + this.bladeBaseWorld.x) * 0.5;
-    const bladeMidZ = (this.bladeTipWorld.z + this.bladeBaseWorld.z) * 0.5;
-    const bladeAngle = Math.atan2(
-      bladeMidX - this.group.position.x,
-      bladeMidZ - this.group.position.z,
-    );
-    const bladeExtended = Math.hypot(
-      bladeMidX - this.group.position.x,
-      bladeMidZ - this.group.position.z,
-    ) > 0.45;
     for (const enemy of ctx.enemies) {
       if (!enemy.alive || this.hitTargets.has(enemy)) continue;
-      const dx = enemy.position.x - this.group.position.x;
-      const dz = enemy.position.z - this.group.position.z;
-      if (dx * dx + dz * dz > 49) continue;
-      const bladeHit = checkBlade(enemy.position.x, enemy.position.y, enemy.position.z, enemy.radius, 0.95);
-      // A whirlwind may catch a body the thin blade segment narrowly passes,
-      // but only while the actual blade points through that body's sector.
-      const spinHit =
-        spinSweep &&
-        bladeExtended &&
-        Math.hypot(dx, dz) <= 1.95 + enemy.radius &&
-        Math.abs(angleDiff(Math.atan2(dx, dz), bladeAngle)) < 0.55;
-      if (!bladeHit && !spinHit) continue;
+      if (!this.bladeSweep.intersects(enemy.position, enemy.radius, 1.76 * enemy.scale)) continue;
       this.hitTargets.add(enemy);
       const result: DamageResult = enemy.takeHit(
         damage,
@@ -617,41 +577,30 @@ export class Player {
     }
 
     const boss = ctx.boss;
-    if (boss && boss.alive && !this.hitTargets.has(boss)) {
-      const dx = boss.position.x - this.group.position.x;
-      const dz = boss.position.z - this.group.position.z;
-      const bladeHit = checkBlade(boss.position.x, boss.position.y, boss.position.z, boss.radius, 1.45);
-      const spinHit =
-        spinSweep &&
-        bladeExtended &&
-        Math.hypot(dx, dz) <= 2.05 + boss.radius &&
-        Math.abs(angleDiff(Math.atan2(dx, dz), bladeAngle)) < 0.55;
-      if (dx * dx + dz * dz < 70 && (bladeHit || spinHit)) {
-        this.hitTargets.add(boss);
-        const result = boss.takeHit(
-          damage,
-          this.group.position.x,
-          this.group.position.z,
-          def.knockback * 0.35,
-          def.unblockable,
-          heavy,
-        );
-        if (result.hit) {
-          this.applyHitFeedback(boss.position, boss.hitHeight, result, def, ctx);
-          connected = true;
-          if (result.blocked) blockedAny = true;
-          ctx.stats.hitsDealt++;
-          if (result.killed) {
-            ctx.effects.bloodDecal(boss.position.x, boss.position.y, boss.position.z, 2);
-            ctx.onBossKilled(boss);
-          }
+    if (
+      boss?.alive && !this.hitTargets.has(boss) &&
+      this.bladeSweep.intersects(boss.position, boss.radius, 3.1)
+    ) {
+      this.hitTargets.add(boss);
+      const result = boss.takeHit(
+        damage,
+        this.group.position.x,
+        this.group.position.z,
+        def.knockback * 0.35,
+        def.unblockable,
+        heavy,
+      );
+      if (result.hit) {
+        this.applyHitFeedback(boss.position, boss.hitHeight, result, def, ctx);
+        connected = true;
+        if (result.blocked) blockedAny = true;
+        ctx.stats.hitsDealt++;
+        if (result.killed) {
+          ctx.effects.bloodDecal(boss.position.x, boss.position.y, boss.position.z, 2);
+          ctx.onBossKilled(boss);
         }
       }
     }
-
-    this.previousBladeBase.copy(this.bladeBaseWorld);
-    this.previousBladeTip.copy(this.bladeTipWorld);
-    this.hasPreviousBlade = true;
 
     if (connected && !this.attackHitstopTriggered) {
       this.attackHitstopTriggered = true;
@@ -731,7 +680,6 @@ export class Player {
     this.blocking = false;
     this.attackHitWindow = false;
     this.attackTrailActive = false;
-    this.hasPreviousBlade = false;
     this.dodgeTime = 0;
     this.dodgeCooldown = PLAYER.dodge.cooldown;
     this.stamina = Math.max(0, this.stamina - PLAYER.dodge.stamina);
@@ -893,7 +841,6 @@ export class Player {
       this.hurtKind = 'guardBreak';
       this.attackHitWindow = false;
       this.attackTrailActive = false;
-      this.hasPreviousBlade = false;
       this.guardBreakTimer = PLAYER.block.breakStagger;
       this.staminaRegenDelay = 1.2;
       this.velocity.x += Math.sin(dirAngle) * 4;
@@ -933,7 +880,6 @@ export class Player {
       this.attackDef = null;
       this.attackHitWindow = false;
       this.attackTrailActive = false;
-      this.hasPreviousBlade = false;
       this.blocking = false;
       this.queuedCombo = false;
       this.comboIndex = 0;
@@ -973,7 +919,6 @@ export class Player {
     this.attackDef = null;
     this.attackHitWindow = false;
     this.attackTrailActive = false;
-    this.hasPreviousBlade = false;
     this.blocking = false;
     this.deathTime = 0;
     this.velocity.set(0, 0, 0);
@@ -1013,19 +958,17 @@ export class Player {
       this.externalMixer.update(dt);
       return;
     }
-    this.animator.update(dt, this.buildAnimationInput(false, ctx));
+    this.animator.update(dt, this.buildAnimationInput(false, ctx, dt));
   }
 
-  private buildAnimationInput(preview: boolean, ctx?: PlayerContext): GutsAnimationInput {
-    const speed = Math.hypot(this.velocity.x, this.velocity.z);
+  private buildAnimationInput(preview: boolean, ctx?: PlayerContext, dt = 0): GutsAnimationInput {
+    const vx = dt > 0 ? (this.group.position.x - this.stepStart.x) / dt : this.velocity.x;
+    const vz = dt > 0 ? (this.group.position.z - this.stepStart.z) / dt : this.velocity.z;
+    const speed = Math.hypot(vx, vz);
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
-    const localMoveZ = speed > 0.001 ? (this.velocity.x * sin + this.velocity.z * cos) / speed : 0;
-    const localMoveX = speed > 0.001 ? (this.velocity.x * cos - this.velocity.z * sin) / speed : 0;
-    const px = this.group.position.x;
-    const pz = this.group.position.z;
-    const footGroundL = ctx ? ctx.world.getHeight(px - cos * 0.15, pz + sin * 0.15) : undefined;
-    const footGroundR = ctx ? ctx.world.getHeight(px + cos * 0.15, pz - sin * 0.15) : undefined;
+    const localMoveZ = speed > 0.001 ? (vx * sin + vz * cos) / speed : 0;
+    const localMoveX = speed > 0.001 ? (vx * cos - vz * sin) / speed : 0;
     return {
       state: this.state as GutsAnimState,
       speed,
@@ -1046,8 +989,7 @@ export class Player {
       deathTime: this.deathTime,
       preview,
       onGround: true,
-      footGroundL,
-      footGroundR,
+      groundHeight: ctx ? (x, z) => ctx.world.getHeight(x, z) : undefined,
     };
   }
 
