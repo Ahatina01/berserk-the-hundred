@@ -35,7 +35,7 @@ export interface SamsonRig {
   kneeL: THREE.Group;
   kneeR: THREE.Group;
   flailHandle: THREE.Group;
-  shield: THREE.Object3D;
+  shieldGroup: THREE.Group;
 }
 
 export class SamsonModel {
@@ -174,6 +174,7 @@ export class SamsonModel {
     let rightElbow!: THREE.Group;
     let leftHand!: THREE.Group;
     let rightHand!: THREE.Group;
+    let shieldGroup!: THREE.Group;
     const flailHandle = new THREE.Group();
 
     for (const [shoulder, side] of [
@@ -210,6 +211,7 @@ export class SamsonModel {
         coneMesh(shield, 0.06, 0.22, 4, C.steel, 0, -0.53, 0.03, Math.PI, 0, 0);
         leftElbow = elbow;
         leftHand = hand;
+        shieldGroup = shield;
       } else {
         rightElbow = elbow;
         rightHand = hand;
@@ -279,7 +281,7 @@ export class SamsonModel {
       kneeL: legL.children.find((c) => c instanceof THREE.Group) as THREE.Group,
       kneeR: legR.children.find((c) => c instanceof THREE.Group) as THREE.Group,
       flailHandle,
-      shield: leftHand,
+      shieldGroup,
     };
 
     this.setVisible(true);

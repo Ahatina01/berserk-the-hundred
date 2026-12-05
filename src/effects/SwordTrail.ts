@@ -17,7 +17,7 @@ const FRAGMENT = /* glsl */ `
   uniform vec3 uColor;
   varying float vAlpha;
   void main() {
-    gl_FragColor = vec4(uColor, vAlpha * 0.42);
+    gl_FragColor = vec4(uColor, vAlpha * 0.1);
   }
 `;
 
@@ -48,7 +48,7 @@ export class SwordTrail {
     this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
 
     this.material = new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: new THREE.Color(0xc8d4dd) } },
+      uniforms: { uColor: { value: new THREE.Color(0x91a8bc) } },
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
       transparent: true,
@@ -101,7 +101,7 @@ export class SwordTrail {
       this.tipPoints[i * 3 + 1] = tip.y;
       this.tipPoints[i * 3 + 2] = tip.z;
       this.ages[i] = 0;
-      this.maxAges[i] = 0.16;
+      this.maxAges[i] = 0.085;
       this.count++;
     }
 

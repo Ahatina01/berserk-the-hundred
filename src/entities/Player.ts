@@ -9,29 +9,22 @@ import type { AudioManager } from '../audio/AudioManager';
 import type { RunStats } from '../core/RunStats';
 import type { Enemy } from './Enemy';
 import type { Samson } from './Samson';
-import { angleDiff, clamp, damp, dampAngle, easeInOutCubic, easeOutCubic, pointInSector, smoothstep, shortestAngle, TAU } from '../utils/math';
+import {
+  angleDiff,
+  clamp,
+  damp,
+  dampAngle,
+  easeOutCubic,
+  shortestAngle,
+  TAU,
+} from '../utils/math';
 import type { DamageResult, LockTarget, PlayerHurtResult } from '../combat/types';
 import { createBlobShadow } from '../effects/BlobShadow';
+import { GutsAnimator, type GutsAnimationInput, type GutsAnimState } from '../animation/GutsAnimator';
 
 export type PlayerState = 'idle' | 'move' | 'attack' | 'dodge' | 'block' | 'hurt' | 'guardBreak' | 'dead';
 type AttackKind = 'normal' | 'heavy' | 'spin';
-type Triple = [number, number, number];
-
-interface Pose {
-  hipsY: number;
-  torso: Triple;
-  head: Triple;
-  shoulderL: Triple;
-  elbowL: Triple;
-  shoulderR: Triple;
-  elbowR: Triple;
-  legL: Triple;
-  legR: Triple;
-  kneeL: Triple;
-  kneeR: Triple;
-  sword: Triple;
-  cape: Triple;
-}
+type HurtKind = 'light' | 'heavy' | 'guardBreak';
 
 export interface PlayerContext {
   world: World;
@@ -49,8 +42,6 @@ export interface PlayerContext {
   onGuardBreak: () => void;
   triggerHitstop: (seconds: number) => void;
 }
-
-const BASE_HIPS_Y = 1.02;
 
 export class Player {
   readonly group = new THREE.Group();
@@ -76,21 +67,17 @@ export class Player {
   celebrationTime = 0;
 
   private readonly difficulty: DifficultyPreset;
-  private readonly pose: Pose = {
-    hipsY: BASE_HIPS_Y,
-    torso: [0, 0, 0],
-    head: [0, 0, 0],
-    shoulderL: [0, 0, 0],
-    elbowL: [0, 0, 0],
-    shoulderR: [0, 0, 0],
-    elbowR: [0, 0, 0],
-    legL: [0, 0, 0],
-    legR: [0, 0, 0],
-    kneeL: [0, 0, 0],
-    kneeR: [0, 0, 0],
-    sword: [0, 0, 0],
-    cape: [0, 0, 0],
-  };
+  private readonly animator: GutsAnimator;
+  private hurtKind: HurtKind = 'light';
+  private blockRecoilTimer = 0;
+  private turnRate = 0;
+  private lastYaw = Math.PI;
+  private attackHitWindow = false;
+  private hasPreviousBlade = false;
+  private readonly previousBladeBase = new THREE.Vector3();
+  private readonly previousBladeTip = new THREE.Vector3();
+  private readonly bladeBaseWorld = new THREE.Vector3();
+  private readonly bladeTipWorld = new THREE.Vector3();
 
   private staminaRegenDelay = 0;
   private invulnerabilityTimer = 0;
@@ -105,7 +92,6 @@ export class Player {
   private dodgeDirX = 0;
   private dodgeDirZ = 1;
   private sprinting = false;
-  private animationPhase = 0;
   private stepDistance = 0;
   private time = 0;
   private readonly hitTargets = new Set<object>();
@@ -116,6 +102,7 @@ export class Player {
   private deathNotified = false;
   private externalMixer: THREE.AnimationMixer | null = null;
   private readonly shadow: THREE.Mesh = createBlobShadow(1.35);
+  private readonly heroLight: THREE.PointLight;
 
   constructor(scene: THREE.Scene, difficulty: DifficultyPreset, rigFactory: () => GutsRig = buildGuts) {
     this.difficulty = difficulty;
@@ -124,8 +111,14 @@ export class Player {
     this.health = this.maxHealth;
     this.stamina = PLAYER.maxStamina;
     this.rig = rigFactory();
+    this.animator = new GutsAnimator(this.rig);
     this.group.add(this.rig.root);
     this.group.add(this.shadow);
+    // A soft warm fill from the chest keeps the face and armour readable in
+    // the moonlight without flattening the whole scene.
+    this.heroLight = new THREE.PointLight(0xd9b28d, 0.85, 3.2, 2);
+    this.heroLight.position.set(0, 2.0, 0.5);
+    this.group.add(this.heroLight);
     this.group.name = 'Player';
     this.group.position.set(0, 0, 8);
     scene.add(this.group);
@@ -162,12 +155,14 @@ export class Player {
     this.spinAngle = 0;
     this.velocity.set(0, 0, 0);
     this.hitTargets.clear();
-    this.animationPhase = 0;
     this.stepDistance = 0;
-    this.rig.hips.rotation.set(0, 0, 0);
-    this.rig.sword.rotation.set(0, 0, 0);
-    this.rig.torso.rotation.set(0, 0, 0);
-    this.updateGroupTransform(0);
+    this.attackHitWindow = false;
+    this.hasPreviousBlade = false;
+    this.blockRecoilTimer = 0;
+    this.turnRate = 0;
+    this.lastYaw = this.yaw;
+    this.animator.reset();
+    this.group.rotation.set(0, Math.PI, 0);
   }
 
   get healthRatio(): number {
@@ -220,25 +215,16 @@ export class Player {
     this.velocity.set(0, 0, 0);
     this.state = 'idle';
     this.blocking = false;
-    if (this.externalMixer) {
-      this.externalMixer.update(dt);
-      this.group.position.y = ctx.world.getHeight(this.group.position.x, this.group.position.z);
-      this.group.rotation.x = 0;
-      this.group.rotation.y = this.yaw;
-      return;
-    }
-    this.resetPose();
-    if (this.celebrating) {
-      this.celebrationTime += dt;
-      this.animateCelebrationPose();
-      this.applyPose(7, dt);
-    } else {
-      this.animateIdlePose();
-      this.applyPose(8, dt);
-    }
     this.group.position.y = ctx.world.getHeight(this.group.position.x, this.group.position.z);
     this.group.rotation.x = 0;
     this.group.rotation.y = this.yaw;
+    this.group.updateMatrixWorld(true);
+    if (this.externalMixer) {
+      this.externalMixer.update(dt);
+    } else {
+      this.animator.update(dt, this.buildAnimationInput(true));
+      this.group.updateMatrixWorld(true);
+    }
     ctx.effects.swordTrail.update(dt, false, null, null);
   }
 
@@ -283,6 +269,12 @@ export class Player {
     this.updateStamina(dt);
     this.updateGroupTransform(dt);
     this.animate(dt, ctx);
+    this.group.updateMatrixWorld(true);
+
+    if (this.attackHitWindow && this.state === 'attack' && this.attackDef) {
+      this.detectAttackHits(ctx, this.attackDef);
+      this.attackHitWindow = false;
+    }
     this.updateSwordTrail(dt, ctx);
     this.updateFootsteps(dt, ctx);
   }
@@ -291,6 +283,7 @@ export class Player {
     this.staminaRegenDelay = Math.max(0, this.staminaRegenDelay - dt);
     this.invulnerabilityTimer = Math.max(0, this.invulnerabilityTimer - dt);
     this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
+    this.blockRecoilTimer = Math.max(0, this.blockRecoilTimer - dt);
     if (this.hurtTimer > 0) this.hurtTimer = Math.max(0, this.hurtTimer - dt);
     if (this.guardBreakTimer > 0) this.guardBreakTimer = Math.max(0, this.guardBreakTimer - dt);
     if (this.comboResetTimer > 0) {
@@ -407,6 +400,9 @@ export class Player {
       this.swingSoundPlayed = true;
     }
 
+    this.attackHitWindow = false;
+    this.attackTrailActive = false;
+
     // Buffer the next cut during the current one. Accept it even during the
     // early wind-up so fast, deliberate click sequences never feel dropped.
     if (this.attackKind === 'normal' && this.comboIndex < 2 && input.consume('attack')) {
@@ -422,10 +418,13 @@ export class Player {
     }
 
     if (this.attackElapsed >= activeStart && this.attackElapsed <= activeEnd) {
+      this.attackHitWindow = true;
       this.attackTrailActive = true;
-      this.detectAttackHits(ctx, def);
-    } else {
-      this.attackTrailActive = false;
+      if (this.attackKind === 'spin' && this.attackElapsed - dt < activeStart) {
+        ctx.effects.dustBurst(this.group.position.x, this.group.position.y, this.group.position.z, 26, 1.8, 2.2);
+        ctx.effects.shockwave(this.group.position.x, this.group.position.y, this.group.position.z, 3.3, 0x6a5a43, 0.55);
+        ctx.camera.addShake(0.22);
+      }
     }
 
     // Start the next cut during the early recovery, giving the combo a tight,
@@ -516,6 +515,8 @@ export class Player {
     this.queuedCombo = false;
     this.swingSoundPlayed = false;
     this.attackTrailActive = false;
+    this.attackHitWindow = false;
+    this.hasPreviousBlade = false;
     this.hitTargets.clear();
     this.attackHitstopTriggered = false;
     this.spinAngle = 0;
@@ -530,30 +531,57 @@ export class Player {
   }
 
   private detectAttackHits(ctx: PlayerContext, def: AttackDef): void {
+    this.rig.swordBase.getWorldPosition(this.bladeBaseWorld);
+    this.rig.swordTip.getWorldPosition(this.bladeTipWorld);
+
+    const samplePoints = [0.24, 0.46, 0.7, 0.88, 1.0];
+    const hasPrevious = this.hasPreviousBlade;
+    const checkBlade = (px: number, py: number, pz: number, radius: number, centerHeight: number): boolean => {
+      const centerY = py + centerHeight;
+      const maxDistSq = (radius + 0.72) * (radius + 0.72);
+      for (let s = 0; s < samplePoints.length; s++) {
+        const t = samplePoints[s];
+        const cx = this.bladeBaseWorld.x + (this.bladeTipWorld.x - this.bladeBaseWorld.x) * t;
+        const cy = this.bladeBaseWorld.y + (this.bladeTipWorld.y - this.bladeBaseWorld.y) * t;
+        const cz = this.bladeBaseWorld.z + (this.bladeTipWorld.z - this.bladeBaseWorld.z) * t;
+        let dx = cx - px;
+        let dy = cy - centerY;
+        let dz = cz - pz;
+        if (dx * dx + dy * dy + dz * dz <= maxDistSq) return true;
+
+        if (hasPrevious) {
+          const bx = this.previousBladeBase.x + (this.previousBladeTip.x - this.previousBladeBase.x) * t;
+          const by = this.previousBladeBase.y + (this.previousBladeTip.y - this.previousBladeBase.y) * t;
+          const bz = this.previousBladeBase.z + (this.previousBladeTip.z - this.previousBladeBase.z) * t;
+          dx = bx - px;
+          dy = by - centerY;
+          dz = bz - pz;
+          if (dx * dx + dy * dy + dz * dz <= maxDistSq) return true;
+          dx = (cx + bx) * 0.5 - px;
+          dy = (cy + by) * 0.5 - centerY;
+          dz = (cz + bz) * 0.5 - pz;
+          if (dx * dx + dy * dy + dz * dz <= maxDistSq) return true;
+        }
+      }
+      return false;
+    };
+
     let connected = false;
     let blockedAny = false;
     const damage = def.damage * this.damageMultiplier;
     const heavy = this.attackKind !== 'normal';
 
+    const spinSweep = this.attackKind === 'spin';
     for (const enemy of ctx.enemies) {
       if (!enemy.alive || this.hitTargets.has(enemy)) continue;
       const dx = enemy.position.x - this.group.position.x;
       const dz = enemy.position.z - this.group.position.z;
-      if (dx * dx + dz * dz > 64) continue;
-      if (
-        !pointInSector(
-          this.group.position.x,
-          this.group.position.z,
-          this.yaw,
-          def.range,
-          def.arc,
-          enemy.position.x,
-          enemy.position.z,
-          enemy.radius,
-        )
-      ) {
-        continue;
-      }
+      if (dx * dx + dz * dz > 49) continue;
+      const bladeHit = checkBlade(enemy.position.x, enemy.position.y, enemy.position.z, enemy.radius, 0.95);
+      // A 360° whirlwind is a broad circular cut; the last third of the arc
+      // also catches opponents just beyond the literal swept blade segment.
+      const spinHit = spinSweep && dx * dx + dz * dz <= (3.35 + enemy.radius) * (3.35 + enemy.radius);
+      if (!bladeHit && !spinHit) continue;
       this.hitTargets.add(enemy);
       const result: DamageResult = enemy.takeHit(
         damage,
@@ -576,18 +604,11 @@ export class Player {
 
     const boss = ctx.boss;
     if (boss && boss.alive && !this.hitTargets.has(boss)) {
-      if (
-        pointInSector(
-          this.group.position.x,
-          this.group.position.z,
-          this.yaw,
-          def.range,
-          def.arc,
-          boss.position.x,
-          boss.position.z,
-          boss.radius,
-        )
-      ) {
+      const dx = boss.position.x - this.group.position.x;
+      const dz = boss.position.z - this.group.position.z;
+      const bladeHit = checkBlade(boss.position.x, boss.position.y, boss.position.z, boss.radius, 1.45);
+      const spinHit = spinSweep && dx * dx + dz * dz <= (3.35 + boss.radius) * (3.35 + boss.radius);
+      if (dx * dx + dz * dz < 70 && (bladeHit || spinHit)) {
         this.hitTargets.add(boss);
         const result = boss.takeHit(
           damage,
@@ -609,6 +630,10 @@ export class Player {
         }
       }
     }
+
+    this.previousBladeBase.copy(this.bladeBaseWorld);
+    this.previousBladeTip.copy(this.bladeTipWorld);
+    this.hasPreviousBlade = true;
 
     if (connected && !this.attackHitstopTriggered) {
       this.attackHitstopTriggered = true;
@@ -686,6 +711,9 @@ export class Player {
     this.dodgeDirZ = dirZ / len;
     this.state = 'dodge';
     this.blocking = false;
+    this.attackHitWindow = false;
+    this.attackTrailActive = false;
+    this.hasPreviousBlade = false;
     this.dodgeTime = 0;
     this.dodgeCooldown = PLAYER.dodge.cooldown;
     this.stamina = Math.max(0, this.stamina - PLAYER.dodge.stamina);
@@ -748,22 +776,27 @@ export class Player {
   }
 
   private updateGroupTransform(dt: number): void {
+    const yaw = this.yaw + this.spinAngle;
+    if (dt > 0.0001) {
+      const targetTurn = shortestAngle(yaw - this.lastYaw) / dt;
+      this.turnRate = damp(this.turnRate, targetTurn, 14, dt);
+    }
+    this.lastYaw = yaw;
     this.group.rotation.x = 0;
-    this.group.rotation.y = this.yaw + this.spinAngle;
-    const speed = Math.hypot(this.velocity.x, this.velocity.z);
-    this.animationPhase += dt * (2.2 + speed * 1.24);
+    this.group.rotation.y = yaw;
   }
 
   private updateFootsteps(dt: number, ctx: PlayerContext): void {
     const speed = Math.hypot(this.velocity.x, this.velocity.z);
     if (speed > 0.5 && this.state !== 'attack' && this.state !== 'dodge' && this.state !== 'dead') {
       this.stepDistance += speed * dt;
-      const stride = this.sprinting ? 1.5 : this.state === 'move' ? 1.2 : 0.95;
+      // Match the footfalls to the gait cycle used by the animator.
+      const stride = this.sprinting ? 1.45 : speed > 6 ? 1.16 : 0.8;
       if (this.stepDistance >= stride) {
         this.stepDistance = 0;
         ctx.audio.playSfx('step', null, this.sprinting ? 0.65 : 0.45, this.sprinting ? 1.2 : 1);
-        if (this.sprinting) {
-          ctx.effects.footstepDust(this.group.position.x, this.group.position.y, this.group.position.z, 1.2);
+        if (this.sprinting || this.state === 'block') {
+          ctx.effects.footstepDust(this.group.position.x, this.group.position.y, this.group.position.z, this.sprinting ? 1.2 : 0.6);
         }
       }
     } else {
@@ -774,7 +807,12 @@ export class Player {
   private updateSwordTrail(dt: number, ctx: PlayerContext): void {
     if (this.attackTrailActive && this.state === 'attack') {
       this.group.updateMatrixWorld(true);
-      ctx.effects.swordTrail.sampleFromObjects(dt, true, this.rig.swordBase, this.rig.swordTip);
+      this.rig.swordBase.getWorldPosition(this.bladeBaseWorld);
+      this.rig.swordTip.getWorldPosition(this.bladeTipWorld);
+      // Only the outer part of the blade leaves a ribbon; a full guard-to-tip
+      // ribbon becomes a giant opaque fan at this weapon length.
+      this.bladeBaseWorld.lerp(this.bladeTipWorld, 0.52);
+      ctx.effects.swordTrail.update(dt, true, this.bladeBaseWorld, this.bladeTipWorld);
     } else {
       ctx.effects.swordTrail.update(dt, false, null, null);
     }
@@ -813,6 +851,7 @@ export class Player {
         this.invulnerabilityTimer = 0.18;
         this.velocity.x += Math.sin(dirAngle) * 1.2;
         this.velocity.z += Math.cos(dirAngle) * 1.2;
+        this.blockRecoilTimer = 0.28;
         if (ctx) {
           ctx.stats.blocks++;
           ctx.onPlayerDamaged(chip, true);
@@ -833,6 +872,10 @@ export class Player {
       this.health = Math.max(0, this.health - damage * 0.5);
       this.blocking = false;
       this.state = 'guardBreak';
+      this.hurtKind = 'guardBreak';
+      this.attackHitWindow = false;
+      this.attackTrailActive = false;
+      this.hasPreviousBlade = false;
       this.guardBreakTimer = PLAYER.block.breakStagger;
       this.staminaRegenDelay = 1.2;
       this.velocity.x += Math.sin(dirAngle) * 4;
@@ -865,11 +908,14 @@ export class Player {
     this.velocity.x += Math.sin(dir) * knock;
     this.velocity.z += Math.cos(dir) * knock;
 
+    this.hurtKind = heavy ? 'heavy' : 'light';
     if (!hyperArmor) {
       this.state = 'hurt';
       this.hurtTimer = PLAYER.hurtStagger;
       this.attackDef = null;
+      this.attackHitWindow = false;
       this.attackTrailActive = false;
+      this.hasPreviousBlade = false;
       this.blocking = false;
       this.queuedCombo = false;
       this.comboIndex = 0;
@@ -907,6 +953,9 @@ export class Player {
     this.state = 'dead';
     this.health = 0;
     this.attackDef = null;
+    this.attackHitWindow = false;
+    this.attackTrailActive = false;
+    this.hasPreviousBlade = false;
     this.blocking = false;
     this.deathTime = 0;
     this.velocity.set(0, 0, 0);
@@ -938,395 +987,60 @@ export class Player {
   }
 
   /* ------------------------------------------------------------------ */
-  /* Pose animation                                                     */
+  /* Animation controller                                               */
   /* ------------------------------------------------------------------ */
 
-  private animate(dt: number, ctx: PlayerContext): void {
+  private animate(dt: number, _ctx: PlayerContext): void {
     if (this.externalMixer) {
       this.externalMixer.update(dt);
       return;
     }
-    if (this.state === 'dead') return;
-    this.resetPose();
+    this.animator.update(dt, this.buildAnimationInput(false));
+  }
+
+  private buildAnimationInput(preview: boolean): GutsAnimationInput {
     const speed = Math.hypot(this.velocity.x, this.velocity.z);
-    const moveFactor = clamp(speed / PLAYER.runSpeed, 0, 1.25);
-
-    switch (this.state) {
-      case 'attack':
-        this.animateAttackPose();
-        this.applyPose(30, dt);
-        break;
-      case 'block':
-        this.animateBlockPose();
-        this.applyPose(17, dt);
-        break;
-      case 'dodge':
-        this.animateDodgePose(dt);
-        this.applyPose(24, dt);
-        break;
-      case 'hurt':
-      case 'guardBreak':
-        this.animateStaggerPose();
-        this.applyPose(19, dt);
-        break;
-      default:
-        if (this.celebrating) {
-          this.animateCelebrationPose();
-          this.applyPose(8, dt);
-        } else if (this.blocking) {
-          this.animateBlockPose();
-          this.applyPose(16, dt);
-        } else if (moveFactor > 0.08) {
-          this.animateLocomotionPose(moveFactor);
-          this.applyPose(14, dt);
-        } else {
-          this.animateIdlePose();
-          this.applyPose(9, dt);
-        }
-        break;
-    }
-  }
-
-  private resetPose(): void {
-    this.pose.hipsY = BASE_HIPS_Y;
-    this.setTriple(this.pose.torso, 0.03, -0.04, 0);
-    this.setTriple(this.pose.head, -0.02, 0, 0);
-    this.setTriple(this.pose.shoulderL, 0.08, 0, -0.14);
-    this.setTriple(this.pose.elbowL, -0.24, 0, 0.02);
-    this.setTriple(this.pose.shoulderR, -0.22, -0.05, 0.62);
-    this.setTriple(this.pose.elbowR, -0.28, 0, 0);
-    this.setTriple(this.pose.legL, 0, 0.02, 0.02);
-    this.setTriple(this.pose.legR, 0, -0.02, -0.02);
-    this.setTriple(this.pose.kneeL, 0.06, 0, 0);
-    this.setTriple(this.pose.kneeR, 0.06, 0, 0);
-    this.setTriple(this.pose.sword, 0.2, 0, -0.4);
-    this.setTriple(this.pose.cape, 0.08, 0, 0);
-  }
-
-  private setTriple(target: Triple, x: number, y: number, z: number): void {
-    target[0] = x;
-    target[1] = y;
-    target[2] = z;
-  }
-
-  private animateIdlePose(): void {
-    const breath = Math.sin(this.time * 1.7);
-    this.pose.hipsY = BASE_HIPS_Y + breath * 0.006;
-    this.pose.torso[0] += 0.018 + breath * 0.012;
-    this.pose.torso[1] += Math.sin(this.time * 0.6) * 0.02;
-    this.pose.head[0] += 0.02 - breath * 0.01;
-    this.pose.shoulderR[0] += -0.02 + breath * 0.012;
-    this.pose.elbowR[0] += -0.02;
-    this.pose.cape[0] += 0.02 + Math.sin(this.time * 1.1) * 0.02;
-  }
-
-  private animateLocomotionPose(moveFactor: number): void {
-    const sprint = this.sprinting ? 1 : 0;
-    const phase = this.animationPhase;
-    const swing = Math.sin(phase);
-    const swing2 = Math.sin(phase * 2);
-    const amplitude = (0.34 + moveFactor * 0.32) * (this.state === 'block' ? 0.3 : 1);
-    this.pose.hipsY = BASE_HIPS_Y + Math.abs(swing) * 0.03 * moveFactor;
-    this.pose.torso[0] = 0.04 + moveFactor * (0.1 + sprint * 0.1);
-    this.pose.torso[1] = swing * 0.08 * moveFactor;
-    this.pose.head[0] = -this.pose.torso[0] * 0.7;
-    this.pose.legL[0] = swing * amplitude;
-    this.pose.legR[0] = -swing * amplitude;
-    this.pose.kneeL[0] = 0.08 + Math.max(0, -swing) * amplitude * 1.5;
-    this.pose.kneeR[0] = 0.08 + Math.max(0, swing) * amplitude * 1.5;
-    this.pose.shoulderL[0] = 0.08 - swing * amplitude * 0.9;
-    this.pose.elbowL[0] = -0.25 - Math.max(0, swing) * amplitude * 0.7;
-    this.pose.shoulderR[0] = -0.22 + swing * amplitude * 0.22;
-    this.pose.elbowR[0] = -0.28 - moveFactor * 0.12;
-    this.pose.shoulderR[2] = 0.62 + moveFactor * 0.03;
-    this.pose.sword[0] = 0.2 - moveFactor * 0.12;
-    this.pose.sword[2] = -0.4;
-    this.pose.cape[0] = 0.08 + moveFactor * 0.36 + Math.abs(swing) * 0.05;
-    this.pose.cape[1] = swing * 0.06;
-    this.pose.hipsY += Math.abs(swing2) * 0.005;
-  }
-
-  private animateBlockPose(): void {
-    this.pose.hipsY = BASE_HIPS_Y - 0.05;
-    this.pose.torso[0] = 0.08;
-    this.pose.torso[1] = -0.18;
-    this.pose.torso[2] = 0.03;
-    this.pose.head[0] = -0.04;
-    this.pose.shoulderR[0] = -1.1;
-    this.pose.shoulderR[1] = 0.2;
-    this.pose.shoulderR[2] = 0.4;
-    this.pose.elbowR[0] = -1.4;
-    this.pose.elbowR[1] = 0;
-    this.pose.sword[0] = 0.2;
-    this.pose.sword[1] = 0;
-    this.pose.sword[2] = -1.3;
-    this.pose.shoulderL[0] = -1.1;
-    this.pose.shoulderL[1] = -0.3;
-    this.pose.shoulderL[2] = -0.4;
-    this.pose.elbowL[0] = -1.2;
-    this.pose.elbowL[1] = 0;
-    this.pose.legL[0] = -0.16;
-    this.pose.legR[0] = 0.18;
-    this.pose.kneeL[0] = 0.24;
-    this.pose.kneeR[0] = 0.2;
-    this.pose.cape[0] = 0.12;
-
-    const speed = Math.hypot(this.velocity.x, this.velocity.z);
-    if (speed > 0.25) {
-      const swing = Math.sin(this.animationPhase) * clamp(speed / PLAYER.walkSpeed, 0, 1) * 0.32;
-      this.pose.legL[0] = -0.16 + swing;
-      this.pose.legR[0] = 0.18 - swing;
-      this.pose.kneeL[0] = 0.24 + Math.max(0, -swing) * 1.3;
-      this.pose.kneeR[0] = 0.2 + Math.max(0, swing) * 1.3;
-      this.pose.hipsY += Math.abs(swing) * 0.04;
-      this.pose.torso[1] += swing * 0.08;
-    }
-  }
-
-  private animateDodgePose(dt: number): void {
-    const t = clamp(this.dodgeTime / PLAYER.dodge.duration, 0, 1);
-    const crouch = Math.sin(t * Math.PI);
-    this.pose.hipsY = BASE_HIPS_Y - crouch * 0.28;
-    this.pose.torso[0] = 0.32 * crouch;
-    this.pose.torso[1] = -0.2 * crouch;
-    this.pose.head[0] = -0.12;
-    this.pose.legL[0] = 0.5 * crouch;
-    this.pose.legR[0] = -0.35 * crouch;
-    this.pose.kneeL[0] = 0.8 * crouch;
-    this.pose.kneeR[0] = 0.65 * crouch;
-    this.pose.shoulderL[0] = -0.4 - crouch * 0.4;
-    this.pose.shoulderR[0] = 0.3 + crouch * 0.2;
-    this.pose.elbowR[0] = -0.9;
-    this.pose.sword[0] = 0.4;
-    this.pose.cape[0] = 0.3 + crouch * 0.45;
-  }
-
-  private animateStaggerPose(): void {
-    const guardBreak = this.state === 'guardBreak';
-    this.pose.hipsY = BASE_HIPS_Y - (guardBreak ? 0.1 : 0.03);
-    this.pose.torso[0] = guardBreak ? 0.25 : -0.28;
-    this.pose.torso[1] = guardBreak ? 0.15 : -0.12;
-    this.pose.head[0] = guardBreak ? 0.3 : 0.2;
-    this.pose.shoulderL[0] = guardBreak ? 0.5 : -0.35;
-    this.pose.shoulderR[0] = guardBreak ? 0.3 : -0.45;
-    this.pose.elbowL[0] = -0.1;
-    this.pose.elbowR[0] = -0.2;
-    this.pose.legL[0] = guardBreak ? 0.2 : -0.18;
-    this.pose.legR[0] = guardBreak ? -0.16 : 0.2;
-    this.pose.kneeL[0] = 0.35;
-    this.pose.kneeR[0] = 0.25;
-    this.pose.cape[0] = -0.15;
-  }
-
-  private animateCelebrationPose(): void {
-    const breathe = Math.sin(this.celebrationTime * 1.4);
-    this.pose.hipsY = BASE_HIPS_Y + breathe * 0.01;
-    this.pose.torso[0] = -0.12;
-    this.pose.head[0] = -0.18;
-    this.pose.shoulderR[0] = -2.7 + breathe * 0.04;
-    this.pose.shoulderR[2] = 0.35;
-    this.pose.elbowR[0] = -0.1;
-    this.pose.sword[0] = -0.1;
-    this.pose.shoulderL[0] = 0.1;
-    this.pose.cape[0] = 0.2;
-  }
-
-  private animateAttackPose(): void {
-    const def = this.attackDef;
-    if (!def) return;
-    const elapsed = this.attackElapsed;
-    const w = def.windup;
-    const a = def.active;
-    const activeEnd = w + a;
-    const total = activeEnd + def.recover;
-
-    let windupT = 0;
-    let strikeT = 0;
-    let recoverT = 0;
-    if (elapsed < w) {
-      windupT = easeInOutCubic(clamp(elapsed / w, 0, 1));
-    } else if (elapsed < activeEnd) {
-      windupT = 1;
-      strikeT = easeOutCubic(clamp((elapsed - w) / a, 0, 1));
-    } else {
-      windupT = 1;
-      strikeT = 1;
-      recoverT = easeInOutCubic(clamp((elapsed - activeEnd) / Math.max(0.01, def.recover), 0, 1));
-    }
-
-    const mix = (from: number, to: number): number => from + (to - from) * (windupT * (1 - strikeT) + strikeT * (1 - recoverT) + recoverT * 0);
-    void mix;
-    void total;
-
-    if (this.attackKind === 'normal') {
-      if (this.comboIndex === 0) this.poseNormalOne(windupT, strikeT, recoverT);
-      else if (this.comboIndex === 1) this.poseNormalTwo(windupT, strikeT, recoverT);
-      else this.poseNormalThree(windupT, strikeT, recoverT);
-    } else if (this.attackKind === 'heavy') {
-      this.poseHeavy(windupT, strikeT, recoverT);
-    } else {
-      this.poseSpin(windupT, strikeT, recoverT, elapsed, def);
-    }
-
-    if (this.state === 'attack') {
-      this.pose.hipsY -= strikeT * 0.035;
-    }
-  }
-
-  private poseNormalOne(windup: number, strike: number, recover: number): void {
-    const w = windup * (1 - strike * 0.4);
-    this.pose.torso[1] = -0.18 + w * 0.85 - strike * 1.5 + recover * 0.35;
-    this.pose.torso[0] = 0.04 + w * 0.08 + strike * 0.1;
-    this.pose.hipsY = BASE_HIPS_Y - strike * 0.04;
-    this.pose.shoulderR[0] = -0.12 - w * 1.1 - strike * 0.1 + recover * 0.25;
-    this.pose.shoulderR[1] = -0.06 - w * 0.55 + strike * 1.15;
-    this.pose.shoulderR[2] = 0.18 + w * 0.5 + strike * 0.35;
-    this.pose.elbowR[0] = -0.38 - w * 1.1 + strike * 0.7;
-    this.pose.elbowR[1] = -w * 0.4 + strike * 0.3;
-    this.pose.sword[0] = 0.22 + w * 0.25 - strike * 0.15;
-    this.pose.sword[2] = 0.06 + w * 1.35 - strike * 0.15;
-    this.pose.shoulderL[0] = 0.08 + w * 0.4 - strike * 0.8;
-    this.pose.elbowL[0] = -0.24 - w * 1.0 + strike * 0.4;
-    this.pose.legL[0] = -w * 0.18 + strike * 0.12;
-    this.pose.legR[0] = w * 0.15 - strike * 0.1;
-    this.pose.kneeL[0] = 0.06 + w * 0.18;
-    this.pose.kneeR[0] = 0.06 + w * 0.1;
-    this.pose.cape[0] = 0.08 + strike * 0.35;
-    this.pose.head[1] = -0.02 + w * 0.2 - strike * 0.3;
-  }
-
-  private poseNormalTwo(windup: number, strike: number, recover: number): void {
-    const w = windup;
-    this.pose.torso[1] = -0.1 - w * 0.65 + strike * 1.2 - recover * 0.3;
-    this.pose.torso[0] = 0.03 - w * 0.12 + strike * 0.28;
-    this.pose.hipsY = BASE_HIPS_Y - strike * 0.05;
-    this.pose.shoulderR[0] = -0.12 - w * 2.35 + strike * 1.2;
-    this.pose.shoulderR[1] = -0.06 + w * 0.35 - strike * 0.7;
-    this.pose.shoulderR[2] = 0.18 - w * 0.25 + strike * 0.45;
-    this.pose.elbowR[0] = -0.38 - w * 0.2 + strike * 0.35;
-    this.pose.sword[0] = 0.22 + w * 0.25 - strike * 0.15;
-    this.pose.sword[2] = 0.06 + w * 0.2 + strike * 0.35;
-    this.pose.shoulderL[0] = 0.08 - w * 1.7 + strike * 0.9;
-    this.pose.elbowL[0] = -0.24 - w * 0.5;
-    this.pose.legL[0] = w * 0.12 - strike * 0.1;
-    this.pose.legR[0] = -w * 0.12 + strike * 0.15;
-    this.pose.kneeL[0] = 0.06 + w * 0.25;
-    this.pose.kneeR[0] = 0.06 + w * 0.18;
-    this.pose.head[0] = -0.02 - w * 0.1 + strike * 0.18;
-    this.pose.cape[0] = 0.08 + strike * 0.3;
-  }
-
-  private poseNormalThree(windup: number, strike: number, recover: number): void {
-    const w = windup;
-    this.pose.torso[1] = -0.05 + w * 0.5 - strike * 0.75 + recover * 0.2;
-    this.pose.torso[0] = 0.03 - w * 0.2 + strike * 0.45;
-    this.pose.hipsY = BASE_HIPS_Y - strike * 0.07;
-    this.pose.shoulderR[0] = -0.12 - w * 2.75 + strike * 2.45;
-    this.pose.shoulderR[1] = -0.06 + w * 0.2 - strike * 0.5;
-    this.pose.shoulderR[2] = 0.18 + w * 0.2 - strike * 0.2;
-    this.pose.elbowR[0] = -0.38 - w * 0.3 + strike * 0.42;
-    this.pose.sword[0] = 0.22 + w * 0.1;
-    this.pose.sword[2] = 0.06 - w * 0.2 + strike * 0.12;
-    this.pose.shoulderL[0] = 0.08 - w * 2.3 + strike * 1.8;
-    this.pose.elbowL[0] = -0.24 - w * 0.35;
-    this.pose.legL[0] = -w * 0.2 + strike * 0.25;
-    this.pose.legR[0] = w * 0.18 - strike * 0.2;
-    this.pose.kneeL[0] = 0.06 + w * 0.4;
-    this.pose.kneeR[0] = 0.06 + w * 0.3;
-    this.pose.head[0] = -0.02 - w * 0.16 + strike * 0.22;
-    this.pose.cape[0] = 0.08 + w * 0.15 + strike * 0.4;
-  }
-
-  private poseHeavy(windup: number, strike: number, recover: number): void {
-    const w = windup;
-    this.pose.hipsY = BASE_HIPS_Y - w * 0.1 + strike * 0.05;
-    this.pose.torso[0] = 0.04 - w * 0.28 + strike * 0.58;
-    this.pose.torso[1] = -0.1 + w * 0.25 - strike * 0.35;
-    this.pose.head[0] = -w * 0.1 + strike * 0.2;
-    this.pose.shoulderR[0] = -0.12 - w * 2.9 + strike * 2.55;
-    this.pose.shoulderR[1] = -0.06 + w * 0.15;
-    this.pose.shoulderR[2] = 0.18 + w * 0.05;
-    this.pose.elbowR[0] = -0.38 - w * 0.2 + strike * 0.3;
-    this.pose.sword[0] = 0.22 - w * 0.1 + strike * 0.05;
-    this.pose.shoulderL[0] = 0.08 - w * 2.5 + strike * 2.1;
-    this.pose.elbowL[0] = -0.24 - w * 0.3;
-    this.pose.legL[0] = -w * 0.24 + strike * 0.3;
-    this.pose.legR[0] = w * 0.2 - strike * 0.2;
-    this.pose.kneeL[0] = 0.06 + w * 0.42;
-    this.pose.kneeR[0] = 0.06 + w * 0.32;
-    this.pose.cape[0] = 0.08 + w * 0.2 + strike * 0.5;
-  }
-
-  private poseSpin(windup: number, strike: number, recover: number, elapsed: number, def: AttackDef): void {
-    this.pose.hipsY = BASE_HIPS_Y - 0.14 * windup - 0.03 * strike;
-    this.pose.torso[0] = 0.12;
-    this.pose.torso[1] = -0.35 + windup * 0.4;
-    this.pose.shoulderR[0] = -1.25 - windup * 0.3;
-    this.pose.shoulderR[1] = 0.5;
-    this.pose.shoulderR[2] = 0.5;
-    this.pose.elbowR[0] = -0.2;
-    this.pose.sword[0] = 0.1;
-    this.pose.sword[2] = 1.35;
-    this.pose.shoulderL[0] = -1.1;
-    this.pose.shoulderL[2] = -0.8;
-    this.pose.elbowL[0] = -0.25;
-    this.pose.legL[0] = -0.2;
-    this.pose.legR[0] = 0.2;
-    this.pose.kneeL[0] = 0.3;
-    this.pose.kneeR[0] = 0.24;
-    this.pose.cape[0] = 0.55 + strike * 0.3;
-    void recover;
-    void elapsed;
-    void def;
-  }
-
-  private applyPose(lambda: number, dt: number): void {
-    const p = this.pose;
-    this.rig.hips.position.y = damp(this.rig.hips.position.y, p.hipsY, lambda, dt);
-    this.applyRotation(this.rig.torso, p.torso, lambda, dt);
-    this.applyRotation(this.rig.neck, p.head, lambda, dt);
-    this.applyRotation(this.rig.shoulderL, p.shoulderL, lambda, dt);
-    this.applyRotation(this.rig.elbowL, p.elbowL, lambda, dt);
-    this.applyRotation(this.rig.shoulderR, p.shoulderR, lambda, dt);
-    this.applyRotation(this.rig.elbowR, p.elbowR, lambda, dt);
-    this.applyRotation(this.rig.legL, p.legL, lambda, dt);
-    this.applyRotation(this.rig.legR, p.legR, lambda, dt);
-    this.applyRotation(this.rig.kneeL, p.kneeL, lambda, dt);
-    this.applyRotation(this.rig.kneeR, p.kneeR, lambda, dt);
-    this.applyRotation(this.rig.sword, p.sword, lambda, dt);
-    this.applyRotation(this.rig.cape, p.cape, lambda * 0.55, dt);
-  }
-
-  private applyRotation(object: THREE.Object3D, target: Triple, lambda: number, dt: number): void {
-    object.rotation.x = damp(object.rotation.x, target[0], lambda, dt);
-    object.rotation.y = damp(object.rotation.y, target[1], lambda, dt);
-    object.rotation.z = damp(object.rotation.z, target[2], lambda, dt);
+    const sin = Math.sin(this.yaw);
+    const cos = Math.cos(this.yaw);
+    const localMoveZ = speed > 0.001 ? (this.velocity.x * sin + this.velocity.z * cos) / speed : 0;
+    const localMoveX = speed > 0.001 ? (this.velocity.x * cos - this.velocity.z * sin) / speed : 0;
+    return {
+      state: this.state as GutsAnimState,
+      speed,
+      localMoveX,
+      localMoveZ,
+      turnRate: this.turnRate,
+      sprinting: this.sprinting,
+      blocking: this.blocking || this.state === 'block',
+      attackKind: this.state === 'attack' ? this.attackKind : null,
+      attackDef: this.state === 'attack' ? this.attackDef : null,
+      attackElapsed: this.attackElapsed,
+      comboIndex: this.comboIndex,
+      dodgeTime: this.dodgeTime,
+      hurtKind: this.hurtKind,
+      blockRecoil: clamp(this.blockRecoilTimer / 0.28, 0, 1),
+      celebrating: this.celebrating,
+      isDead: this.isDead,
+      deathTime: this.deathTime,
+      preview,
+      onGround: true,
+    };
   }
 
   private animateDeath(dt: number, ctx: PlayerContext): void {
     this.shadow.visible = false;
     const t = clamp(this.deathTime / 1.1, 0, 1);
     const eased = easeOutCubic(t);
-    this.group.position.y = ctx.world.getHeight(this.group.position.x, this.group.position.z) + eased * 0.15;
-    this.group.rotation.x = -eased * Math.PI * 0.49;
-    this.pose.hipsY = BASE_HIPS_Y - eased * 0.3;
-    this.pose.torso[0] = 0.2 + eased * 0.4;
-    this.pose.head[0] = 0.3;
-    this.pose.shoulderL[0] = 0.4 + eased * 0.5;
-    this.pose.shoulderL[2] = -0.4;
-    this.pose.shoulderR[0] = 0.3 + eased * 0.4;
-    this.pose.shoulderR[2] = 0.45;
-    this.pose.elbowL[0] = -0.2;
-    this.pose.elbowR[0] = -0.25;
-    this.pose.legL[0] = -0.2;
-    this.pose.legR[0] = 0.25;
-    this.pose.kneeL[0] = 0.3;
-    this.pose.kneeR[0] = 0.2;
-    this.pose.sword[0] = 0.2;
-    this.pose.sword[2] = 0.4;
-    this.pose.cape[0] = 0.4;
-    this.pose.hipsY = BASE_HIPS_Y - eased * 0.25;
-    this.applyPose(8, dt);
+    this.group.position.y = ctx.world.getHeight(this.group.position.x, this.group.position.z) + eased * 0.08;
+    this.group.rotation.x = -eased * Math.PI * 0.47;
+    this.group.rotation.y = this.yaw;
+    this.group.updateMatrixWorld(true);
+    if (this.externalMixer) {
+      this.externalMixer.update(dt);
+    } else {
+      this.animator.update(dt, this.buildAnimationInput(false));
+      this.group.updateMatrixWorld(true);
+    }
   }
 
   /** Called by the game to end the player's fall when the death screen starts. */

@@ -37,8 +37,24 @@ The build produces a static site in `dist/`. Node 20+ is recommended.
 - Guts' combat kit: three-hit combo, heavy guard-breaking strike, 360° whirlwind,
   frontal guard with guard break, stamina-gated sprint and directional dodge
   with i-frames.
-- Wind-up / active / recovery combat phases, arc hit detection, hitstop, camera
-  shake, blood, sparks, dust, blade trails and enemy hit reactions.
+- A purpose-built Golden Age Guts: broad angular face with a nose scar, black
+  spiky hair, layered steel armour, short mantle and a 1.97 m faceted greatsword
+  that stands almost exactly to the character's own height.
+- An anatomical procedural rig with pelvis, spine, chest, neck, head, shoulder,
+  elbow, wrist, hip, knee and ankle pivots. A chest weapon socket plus analytic
+  two-bone IK keeps both hands locked to the grip during two-handed stances,
+  attacks and recoveries.
+- A dedicated animation controller with blended idle, combat idle, walk, run,
+  sprint, backward and strafe gaits, turn/start/stop inertia, guard footwork,
+  dodge, hurt, death, celebration and per-attack wind-up/active/follow-through
+  poses. The greatsword carries socket inertia and a restrained blade ribbon.
+- Wind-up / active / recovery combat phases. Damage is sampled from the actual
+  world-space blade segment against enemy capsules, once per target per swing,
+  so hit timing matches the visible steel. Hitstop, camera shake, blood, sparks,
+  dust, blade trails and enemy hit reactions are preserved.
+- Enemies use tapered armour silhouettes, wrist markers and two-handed IK for
+  spears and heavy axes. Samson's tower shield counter-rotates against his arm
+  chain so it reads as a shield through idle, chase, bash and recovery.
 - A full run flow: main menu → optional intro video → battle → Samson reveal →
   boss fight → optional ending video → victory, plus death, pause, settings,
   retry and main-menu screens.
@@ -91,20 +107,22 @@ Most tuning lives in:
 - `src/world/terrain.ts` — deterministic terrain heightfield.
 - `src/styles/main.css` — HUD and menu presentation.
 
-The forest use a fixed seed (`WORLD.seed`), so the arena layout is reproducible.
+The forest uses a fixed seed (`WORLD.seed`), so the arena layout is reproducible.
 
 ## Replacing the procedural Guts model
 
-The gameplay layer talks to a `GutsRig` (a hierarchy of joint `Object3D`s) plus
-two sword markers. `Player` accepts a `rigFactory` in its constructor, and it
-exposes `setExternalAnimationMixer(mixer)`: once a mixer is attached, procedural
-joint posing is skipped and the supplied `AnimationMixer` drives the skeleton.
-Hit volumes are computed independently from the visual model, so replacing the
-art does not require rewriting combat.
+The gameplay layer talks to a `GutsRig` (a hierarchy of joint `Object3D`s),
+two sword grip markers and a chest weapon socket. `Player` accepts a
+`rigFactory` in its constructor and exposes `setExternalAnimationMixer(mixer)`:
+once a mixer is attached, procedural joint posing is skipped and the supplied
+`AnimationMixer` drives the skeleton. Damage is calculated from the live blade
+markers, not from the mesh, so replacing the art does not require rewriting
+combat.
 
 The procedural builders are in `src/models/`. They intentionally use low-poly,
 flat-shaded geometry and shared cached materials to keep the retro style and
-draw-call count under control.
+draw-call count under control. The greatsword lives in `WeaponModels.ts`; the
+animation layers live in `src/animation/`.
 
 ## Performance notes
 
@@ -123,11 +141,12 @@ Optimisations present in the project:
   filtering, and a single full-screen post shader for dithering, grain,
   vignette, scanlines and palette quantisation.
 
-Measured during development: **60.2 FPS** in Chrome headless (ANGLE / D3D11,
+Measured during development: **60.1 FPS** in Chrome headless (ANGLE / D3D11,
 AMD Radeon 760M) at a 1280×720 window with the default 640×360 internal
-resolution, including a 13-enemy crowd. Performance varies by hardware and by
-the chosen resolution/effect settings; the target is 60 FPS on a typical modern
-desktop.
+resolution with a 14-enemy mixed crowd, two-handed IK and blade-trail sampling
+active. Performance varies by hardware
+and by the chosen resolution/effect settings; the target is 60 FPS on a typical
+modern desktop.
 
 ## Project structure
 
@@ -138,7 +157,8 @@ src/
   core/Game.ts, Renderer.ts, InputManager.ts, RunStats.ts
   camera/ThirdPersonCamera.ts
   world/World.ts, terrain.ts
-  models/GutsModel.ts, EnemyModel.ts, SamsonModel.ts
+  models/GutsModel.ts, WeaponModels.ts, EnemyModel.ts, SamsonModel.ts
+  animation/GutsAnimator.ts, TwoBoneIK.ts
   entities/Player.ts, Enemy.ts, Samson.ts
   combat/CombatDirector.ts, types.ts
   ai (state logic lives inside Enemy.ts and Samson.ts)

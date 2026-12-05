@@ -1,0 +1,1016 @@
+import * as THREE from 'three';
+import type { AttackDef } from '../config/gameConfig';
+import type { GutsRig } from '../models/GutsModel';
+import { clamp, damp, easeInOutCubic, easeOutCubic, TAU } from '../utils/math';
+import { solveTwoBoneIK } from './TwoBoneIK';
+
+export type GutsAnimState = 'idle' | 'move' | 'attack' | 'dodge' | 'block' | 'hurt' | 'guardBreak' | 'dead';
+export type AttackKind = 'normal' | 'heavy' | 'spin';
+export type HurtKind = 'light' | 'heavy' | 'guardBreak';
+
+export interface GutsAnimationInput {
+  state: GutsAnimState;
+  speed: number;
+  localMoveX: number;
+  localMoveZ: number;
+  turnRate: number;
+  sprinting: boolean;
+  blocking: boolean;
+  attackKind: AttackKind | null;
+  attackDef: AttackDef | null;
+  attackElapsed: number;
+  comboIndex: number;
+  dodgeTime: number;
+  hurtKind: HurtKind;
+  blockRecoil: number;
+  celebrating: boolean;
+  isDead: boolean;
+  deathTime: number;
+  preview: boolean;
+  onGround: boolean;
+}
+
+type Vec3 = [number, number, number];
+
+interface Pose {
+  hipX: number;
+  hipY: number;
+  hipZ: number;
+  hips: Vec3;
+  spine: Vec3;
+  chest: Vec3;
+  neck: Vec3;
+  head: Vec3;
+  thighL: Vec3;
+  thighR: Vec3;
+  kneeL: Vec3;
+  kneeR: Vec3;
+  ankleL: Vec3;
+  ankleR: Vec3;
+  freeShoulderL: Vec3;
+  freeElbowL: Vec3;
+  freeWristL: Vec3;
+  pauldronL: Vec3;
+  pauldronR: Vec3;
+  cape: Vec3;
+  weaponPos: Vec3;
+  weaponDir: Vec3;
+  weaponRoll: number;
+  gripTarget: number;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0);
+
+const qSword = new THREE.Quaternion();
+const qRoll = new THREE.Quaternion();
+const qAlign = new THREE.Quaternion();
+const qHand = new THREE.Quaternion();
+const worldQuat = new THREE.Quaternion();
+const chestQuat = new THREE.Quaternion();
+const rightDir = new THREE.Vector3();
+const forwardDir = new THREE.Vector3();
+const poleDir = new THREE.Vector3();
+const gripWorld = new THREE.Vector3();
+const handOffset = new THREE.Quaternion();
+
+function makePose(): Pose {
+  return {
+    hipX: 0,
+    hipY: 0,
+    hipZ: 0,
+    hips: [0.02, 0.04, 0],
+    spine: [0.02, 0.03, 0],
+    chest: [0.035, 0.02, 0],
+    neck: [0, 0, 0],
+    head: [0.03, 0, 0],
+    thighL: [-0.1, 0, 0.015],
+    thighR: [0.12, 0, -0.015],
+    kneeL: [0.2, 0, 0],
+    kneeR: [0.24, 0, 0],
+    ankleL: [-0.1, 0, 0],
+    ankleR: [-0.12, 0, 0],
+    freeShoulderL: [0.02, 0, 0.13],
+    freeElbowL: [-0.3, 0, 0],
+    freeWristL: [0.04, 0, 0],
+    pauldronL: [0.02, 0, 0.03],
+    pauldronR: [0.02, 0, -0.03],
+    cape: [0.07, 0, 0],
+    weaponPos: [0.02, -0.18, 0.34],
+    weaponDir: [-0.22, 0.8, 0.3],
+    weaponRoll: 0.12,
+    gripTarget: 1,
+  };
+}
+
+function copyPose(out: Pose, source: Pose): void {
+  out.hipX = source.hipX;
+  out.hipY = source.hipY;
+  out.hipZ = source.hipZ;
+  copyTriple(out.hips, source.hips);
+  copyTriple(out.spine, source.spine);
+  copyTriple(out.chest, source.chest);
+  copyTriple(out.neck, source.neck);
+  copyTriple(out.head, source.head);
+  copyTriple(out.thighL, source.thighL);
+  copyTriple(out.thighR, source.thighR);
+  copyTriple(out.kneeL, source.kneeL);
+  copyTriple(out.kneeR, source.kneeR);
+  copyTriple(out.ankleL, source.ankleL);
+  copyTriple(out.ankleR, source.ankleR);
+  copyTriple(out.freeShoulderL, source.freeShoulderL);
+  copyTriple(out.freeElbowL, source.freeElbowL);
+  copyTriple(out.freeWristL, source.freeWristL);
+  copyTriple(out.pauldronL, source.pauldronL);
+  copyTriple(out.pauldronR, source.pauldronR);
+  copyTriple(out.cape, source.cape);
+  copyTriple(out.weaponPos, source.weaponPos);
+  copyTriple(out.weaponDir, source.weaponDir);
+  out.weaponRoll = source.weaponRoll;
+  out.gripTarget = source.gripTarget;
+}
+
+function copyTriple(out: Vec3, source: Vec3): void {
+  out[0] = source[0];
+  out[1] = source[1];
+  out[2] = source[2];
+}
+
+function lerpTriple(out: Vec3, a: Vec3, b: Vec3, t: number): void {
+  out[0] = a[0] + (b[0] - a[0]) * t;
+  out[1] = a[1] + (b[1] - a[1]) * t;
+  out[2] = a[2] + (b[2] - a[2]) * t;
+}
+
+function blendPose(out: Pose, a: Pose, b: Pose, t: number): void {
+  out.hipX = a.hipX + (b.hipX - a.hipX) * t;
+  out.hipY = a.hipY + (b.hipY - a.hipY) * t;
+  out.hipZ = a.hipZ + (b.hipZ - a.hipZ) * t;
+  lerpTriple(out.hips, a.hips, b.hips, t);
+  lerpTriple(out.spine, a.spine, b.spine, t);
+  lerpTriple(out.chest, a.chest, b.chest, t);
+  lerpTriple(out.neck, a.neck, b.neck, t);
+  lerpTriple(out.head, a.head, b.head, t);
+  lerpTriple(out.thighL, a.thighL, b.thighL, t);
+  lerpTriple(out.thighR, a.thighR, b.thighR, t);
+  lerpTriple(out.kneeL, a.kneeL, b.kneeL, t);
+  lerpTriple(out.kneeR, a.kneeR, b.kneeR, t);
+  lerpTriple(out.ankleL, a.ankleL, b.ankleL, t);
+  lerpTriple(out.ankleR, a.ankleR, b.ankleR, t);
+  lerpTriple(out.freeShoulderL, a.freeShoulderL, b.freeShoulderL, t);
+  lerpTriple(out.freeElbowL, a.freeElbowL, b.freeElbowL, t);
+  lerpTriple(out.freeWristL, a.freeWristL, b.freeWristL, t);
+  lerpTriple(out.pauldronL, a.pauldronL, b.pauldronL, t);
+  lerpTriple(out.pauldronR, a.pauldronR, b.pauldronR, t);
+  lerpTriple(out.cape, a.cape, b.cape, t);
+  lerpTriple(out.weaponPos, a.weaponPos, b.weaponPos, t);
+  lerpTriple(out.weaponDir, a.weaponDir, b.weaponDir, t);
+  out.weaponRoll = a.weaponRoll + (b.weaponRoll - a.weaponRoll) * t;
+  out.gripTarget = a.gripTarget + (b.gripTarget - a.gripTarget) * t;
+}
+
+/**
+ * Full-body animation controller for Guts. Locomotion and combat states build
+ * a target pose, which is blended through damped joint rotations. The sword is
+ * driven from a chest socket; both hands are solved to its grip markers with
+ * two-bone IK, independent of the combat hit volumes.
+ */
+export class GutsAnimator {
+  private readonly rig: GutsRig;
+  private readonly baseHipsY: number;
+  private readonly baseHipsX: number;
+  private readonly baseHipsZ: number;
+  private readonly pose = makePose();
+  private readonly basePose = makePose();
+  private readonly windupPose = makePose();
+  private readonly followPose = makePose();
+  private readonly tempPose = makePose();
+  private readonly socketTarget = new THREE.Vector3();
+  private readonly socketQuat = new THREE.Quaternion();
+  private readonly currentSocketQuat = new THREE.Quaternion();
+  private readonly swordWorldQuat = new THREE.Quaternion();
+  private readonly handWorldTarget = new THREE.Quaternion();
+  private phase = 0;
+  private time = 0;
+  private smoothedSpeed = 0;
+  private gripWeight = 0;
+  private weaponInitialized = false;
+  private stateTime = 0;
+  private previousState: GutsAnimState = 'idle';
+
+  constructor(rig: GutsRig) {
+    this.rig = rig;
+    this.baseHipsY = rig.hips.position.y;
+    this.baseHipsX = rig.hips.position.x;
+    this.baseHipsZ = rig.hips.position.z;
+    const q = new THREE.Quaternion().setFromUnitVectors(UP, new THREE.Vector3(0.2, 0.8, 0.3).normalize());
+    this.currentSocketQuat.copy(q);
+    rig.weaponSocket.position.set(0.02, -0.18, 0.34);
+    rig.weaponSocket.quaternion.copy(q);
+    handOffset.setFromAxisAngle(UP, Math.PI * 0.5);
+  }
+
+  reset(): void {
+    this.phase = 0;
+    this.time = 0;
+    this.smoothedSpeed = 0;
+    this.gripWeight = 0;
+    this.weaponInitialized = false;
+    this.stateTime = 0;
+    this.previousState = 'idle';
+    this.rig.hips.position.set(this.baseHipsX, this.baseHipsY, this.baseHipsZ);
+    this.rig.weaponSocket.position.set(0.02, -0.18, 0.34);
+    this.currentSocketQuat.identity();
+  }
+
+  update(dt: number, input: GutsAnimationInput): void {
+    this.time += dt;
+    if (input.state !== this.previousState) {
+      this.previousState = input.state;
+      this.stateTime = 0;
+    } else {
+      this.stateTime += dt;
+    }
+    this.smoothedSpeed = damp(this.smoothedSpeed, input.speed, 8, dt);
+
+    const strideCycle = this.smoothedSpeed < 5.5 ? 1.55 : this.smoothedSpeed < 8.5 ? 2.35 : 2.9;
+    if (this.smoothedSpeed > 0.08) {
+      const direction = input.localMoveZ < -0.15 ? -1 : 1;
+      this.phase += (this.smoothedSpeed * dt * direction * TAU) / strideCycle;
+    }
+
+    // Build this frame's target pose.
+    copyPose(this.basePose, this.pose);
+    this.makeCombatBase(this.basePose);
+
+    if (input.isDead) {
+      this.buildDeath(input);
+    } else if (input.celebrating) {
+      this.buildCelebration(input);
+    } else if (input.state === 'attack' && input.attackDef) {
+      this.buildAttack(input, this.basePose);
+    } else if (input.state === 'block') {
+      this.buildBlock(input);
+    } else if (input.state === 'dodge') {
+      this.buildDodge(input);
+    } else if (input.state === 'hurt' || input.state === 'guardBreak') {
+      this.buildHurt(input);
+    } else if (input.preview) {
+      this.buildPreviewIdle(input);
+    } else if (input.state === 'move' || this.smoothedSpeed > 0.15) {
+      this.buildLocomotion(input, this.basePose);
+    } else {
+      this.buildCombatIdle(input);
+    }
+
+    const attacking = input.state === 'attack';
+    const lambda = attacking ? 26 : input.state === 'block' ? 17 : 12;
+    this.applyPose(lambda, dt);
+
+    // The target wrist positions depend on the actual sword transform; apply
+    // the socket first, then solve both arm chains after world matrices update.
+    this.applyWeaponTarget(dt, attacking);
+    this.rig.root.updateMatrixWorld(true);
+    this.solveHands(dt, input);
+    this.rig.root.updateMatrixWorld(true);
+  }
+
+  private makeCombatBase(p: Pose): void {
+    p.hipX = 0;
+    p.hipY = -0.015;
+    p.hipZ = 0;
+    p.hips[0] = 0.025;
+    p.hips[1] = 0.05;
+    p.hips[2] = 0;
+    p.spine[0] = 0.02;
+    p.spine[1] = 0.05;
+    p.spine[2] = 0.01;
+    p.chest[0] = 0.035;
+    p.chest[1] = 0.02;
+    p.chest[2] = -0.01;
+    p.neck[0] = -0.01;
+    p.neck[1] = -0.025;
+    p.head[0] = 0.02;
+    p.head[1] = -0.02;
+    p.thighL[0] = -0.12;
+    p.thighL[1] = 0;
+    p.thighL[2] = 0.035;
+    p.thighR[0] = 0.14;
+    p.thighR[1] = 0;
+    p.thighR[2] = -0.035;
+    p.kneeL[0] = 0.24;
+    p.kneeR[0] = 0.28;
+    p.ankleL[0] = -0.1;
+    p.ankleR[0] = -0.13;
+    p.freeShoulderL[0] = -0.05;
+    p.freeShoulderL[1] = 0;
+    p.freeShoulderL[2] = 0.16;
+    p.freeElbowL[0] = -0.24;
+    p.freeElbowL[1] = 0;
+    p.freeElbowL[2] = 0;
+    p.freeWristL[0] = 0.05;
+    p.pauldronL[0] = -0.05;
+    p.pauldronL[2] = 0.02;
+    p.pauldronR[0] = -0.05;
+    p.pauldronR[2] = -0.02;
+    p.cape[0] = 0.09;
+    p.cape[1] = 0;
+    p.cape[2] = 0;
+    p.weaponPos[0] = 0.02;
+    p.weaponPos[1] = -0.02;
+    p.weaponPos[2] = 0.32;
+    p.weaponDir[0] = 0.5;
+    p.weaponDir[1] = 0.72;
+    p.weaponDir[2] = 0.2;
+    p.weaponRoll = 0.1;
+    p.gripTarget = 1;
+  }
+
+  private buildCombatIdle(input: GutsAnimationInput): void {
+    const p = this.pose;
+    this.makeCombatBase(p);
+    const breath = Math.sin(this.time * 1.55);
+    p.hipY += breath * 0.004;
+    p.chest[0] += breath * 0.012;
+    p.spine[0] += breath * 0.006;
+    p.head[0] += -breath * 0.006;
+    p.weaponPos[1] += breath * 0.008;
+    p.weaponDir[0] += breath * 0.01;
+    p.cape[0] += breath * 0.012;
+    p.gripTarget = 1;
+    void input;
+  }
+
+  private buildPreviewIdle(input: GutsAnimationInput): void {
+    const p = this.pose;
+    this.makeCombatBase(p);
+    const breath = Math.sin(this.time * 1.4);
+    p.hipY = 0.0 + breath * 0.003;
+    p.hips[1] = -0.06;
+    p.spine[1] = -0.03;
+    p.chest[0] = 0.015;
+    p.chest[1] = -0.04;
+    p.head[1] = 0.035;
+    p.thighL[0] = -0.06;
+    p.thighR[0] = 0.08;
+    p.kneeL[0] = 0.12;
+    p.kneeR[0] = 0.14;
+    p.ankleL[0] = -0.05;
+    p.ankleR[0] = -0.07;
+    p.freeShoulderL[0] = 0.15 + breath * 0.012;
+    p.freeElbowL[0] = -0.34;
+    p.freeShoulderL[2] = 0.22;
+    p.weaponPos[0] = 0.25;
+    p.weaponPos[1] = 0.02;
+    p.weaponPos[2] = 0.08;
+    p.weaponDir[0] = 0.35;
+    p.weaponDir[1] = 0.68;
+    p.weaponDir[2] = -0.55;
+    p.weaponRoll = 0.1;
+    p.gripTarget = 0;
+    p.cape[0] += breath * 0.015;
+    void input;
+  }
+
+  private buildLocomotion(input: GutsAnimationInput, base: Pose): void {
+    const p = this.pose;
+    const speed = this.smoothedSpeed;
+    const moving = speed > 0.2;
+    const runFactor = clamp((speed - 3.8) / 4.4, 0, 1);
+    const sprintFactor = clamp((speed - 7.0) / 2.5, 0, 1);
+    const backward = input.localMoveZ < -0.25;
+    const strafe = Math.abs(input.localMoveX) > Math.abs(input.localMoveZ) * 0.9;
+    const direction = backward ? -1 : 1;
+    const phase = this.phase;
+    const swing = Math.sin(phase) * direction;
+    const swing2 = Math.sin(phase * 2);
+    const amplitude = (0.32 + runFactor * 0.26 + sprintFactor * 0.1) * (moving ? 1 : 0);
+    const gait = moving ? clamp(speed / 4.5, 0, 1.5) : 0;
+
+    this.makeCombatBase(p);
+    p.hipY = -0.02 + Math.abs(swing2) * 0.018 * gait;
+    p.hips[1] = swing * 0.09 * gait + input.turnRate * 0.02;
+    p.hips[2] = Math.cos(phase) * 0.045 * gait;
+    p.hips[0] = (backward ? -0.02 : 0.045 + sprintFactor * 0.11) + (runFactor * 0.07);
+    p.spine[0] = p.hips[0] * 0.55;
+    p.spine[1] = p.hips[1] * -0.6;
+    p.chest[0] = (backward ? -0.01 : 0.1 + sprintFactor * 0.12) + (runFactor * 0.07);
+    p.chest[1] = p.hips[1] * -0.45;
+    p.chest[2] = -input.turnRate * 0.06 + swing * 0.025;
+    p.head[0] = -p.chest[0] * 0.7;
+    p.head[1] = -p.chest[1] * 0.45 + input.turnRate * 0.03;
+    p.head[2] = input.turnRate * 0.02;
+
+    p.thighL[0] = swing * amplitude;
+    p.thighR[0] = -swing * amplitude;
+    p.kneeL[0] = 0.12 + Math.max(0, -swing) * amplitude * 1.65 + (runFactor * 0.08);
+    p.kneeR[0] = 0.12 + Math.max(0, swing) * amplitude * 1.65 + (runFactor * 0.08);
+    p.ankleL[0] = -p.thighL[0] * 0.4 - p.kneeL[0] * 0.2;
+    p.ankleR[0] = -p.thighR[0] * 0.4 - p.kneeR[0] * 0.2;
+    p.thighL[2] = 0.035 + (strafe ? input.localMoveX * 0.08 : 0);
+    p.thighR[2] = -0.035 + (strafe ? input.localMoveX * 0.08 : 0);
+    if (strafe) {
+      p.thighL[0] *= 0.55;
+      p.thighR[0] *= 0.55;
+      p.kneeL[0] += 0.1;
+      p.kneeR[0] += 0.1;
+      p.hips[2] += input.localMoveX * 0.06;
+      p.chest[2] += input.localMoveX * 0.045;
+    }
+
+    // Free left arm swings opposite the left leg when the weapon is carried in
+    // one hand. Two-handed retreats keep the guard up.
+    const twoHanded = backward || (strafe && input.blocking);
+    p.freeShoulderL[0] = 0.08 - swing * amplitude * 1.1;
+    p.freeShoulderL[2] = 0.18;
+    p.freeElbowL[0] = -0.25 - Math.max(0, swing) * 0.3;
+    p.freeWristL[0] = 0.05;
+    p.pauldronL[0] = -0.05 + swing * amplitude * 0.16;
+    p.pauldronR[0] = -0.05 - swing * amplitude * 0.08;
+
+    p.cape[0] = 0.12 + runFactor * 0.32 + sprintFactor * 0.15 + Math.abs(swing) * 0.04;
+    p.cape[1] = swing * 0.035;
+    p.cape[2] = -input.turnRate * 0.08;
+
+    if (twoHanded) {
+      p.weaponPos[0] = 0.02;
+      p.weaponPos[1] = -0.06 + Math.abs(swing2) * 0.012;
+      p.weaponPos[2] = 0.33;
+      p.weaponDir[0] = -0.35;
+      p.weaponDir[1] = 0.7;
+      p.weaponDir[2] = 0.45;
+      p.weaponRoll = 0.2;
+      p.gripTarget = 1;
+    } else {
+      // One-handed shoulder carry. Keeping the blade high and to the right
+      // stops the enormous sword from filling the third-person camera view.
+      p.weaponPos[0] = 0.27;
+      p.weaponPos[1] = 0.0 + swing * 0.012;
+      p.weaponPos[2] = 0.04;
+      p.weaponDir[0] = 0.55 + runFactor * 0.08;
+      p.weaponDir[1] = 0.7 + runFactor * 0.05;
+      p.weaponDir[2] = -0.2;
+      p.weaponRoll = 0.1;
+      p.gripTarget = 0;
+    }
+    void base;
+  }
+
+  private buildBlock(input: GutsAnimationInput): void {
+    const p = this.pose;
+    this.makeCombatBase(p);
+    const recoil = clamp(input.blockRecoil, 0, 1);
+    const shift = Math.sin(this.time * 3.1) * 0.012;
+    p.hipY = -0.07;
+    p.hips[0] = 0.05;
+    p.hips[1] = -0.12;
+    p.spine[0] = 0.03;
+    p.spine[1] = -0.05;
+    p.chest[0] = 0.06 - recoil * 0.14;
+    p.chest[1] = -0.18 + recoil * 0.08;
+    p.chest[2] = 0.02;
+    p.head[0] = -0.02 + recoil * 0.08;
+    p.head[1] = 0.1;
+    p.thighL[0] = -0.18;
+    p.thighR[0] = 0.2;
+    p.kneeL[0] = 0.34 + recoil * 0.12;
+    p.kneeR[0] = 0.3 + recoil * 0.08;
+    p.ankleL[0] = -0.12;
+    p.ankleR[0] = -0.16;
+    p.weaponPos[0] = 0.02 + shift;
+    p.weaponPos[1] = -0.02 - recoil * 0.06;
+    p.weaponPos[2] = 0.34 - recoil * 0.02;
+    p.weaponDir[0] = -0.62;
+    p.weaponDir[1] = 0.5;
+    p.weaponDir[2] = 0.5;
+    p.weaponRoll = 0.2;
+    p.gripTarget = 1;
+    p.freeShoulderL[0] = -1.0;
+    p.freeShoulderL[2] = -0.35;
+    p.freeElbowL[0] = -1.1;
+    p.cape[0] = 0.14;
+    p.pauldronL[0] = -0.1;
+    p.pauldronR[0] = -0.1;
+    if (recoil > 0.01) {
+      p.weaponDir[1] += recoil * 0.1;
+      p.chest[2] += recoil * 0.04;
+    }
+
+    // Block-strafe footwork: guard remains up, but the legs still move.
+    if (this.smoothedSpeed > 0.15) {
+      const phase = this.phase;
+      const swing = Math.sin(phase);
+      const amplitude = 0.24 * clamp(this.smoothedSpeed / 3, 0, 1);
+      p.thighL[0] = -0.18 + swing * amplitude;
+      p.thighR[0] = 0.2 - swing * amplitude;
+      p.kneeL[0] = 0.34 + Math.max(0, -swing) * 0.25;
+      p.kneeR[0] = 0.3 + Math.max(0, swing) * 0.25;
+      p.hips[1] += swing * 0.05;
+      p.chest[1] += swing * 0.035;
+      p.hipY += Math.abs(swing) * 0.012;
+    }
+  }
+
+  private buildDodge(input: GutsAnimationInput): void {
+    const p = this.pose;
+    this.makeCombatBase(p);
+    const t = clamp(input.dodgeTime / 0.4, 0, 1);
+    const crouch = Math.sin(Math.min(1, t) * Math.PI);
+    const sideLean = clamp(input.localMoveX, -1, 1);
+    p.hipY = -0.03 - crouch * 0.22;
+    p.hipX = -sideLean * crouch * 0.09;
+    p.hips[0] = 0.16 + crouch * 0.22;
+    p.hips[2] = -sideLean * 0.12;
+    p.spine[0] = 0.12;
+    p.chest[0] = 0.16 + crouch * 0.28;
+    p.chest[2] = -sideLean * 0.12;
+    p.head[0] = -0.12;
+    p.thighL[0] = 0.5 * crouch;
+    p.thighR[0] = -0.38 * crouch;
+    p.kneeL[0] = 0.24 + crouch * 0.6;
+    p.kneeR[0] = 0.22 + crouch * 0.5;
+    p.ankleL[0] = -0.2;
+    p.ankleR[0] = -0.16;
+    p.freeShoulderL[0] = -0.4 - crouch * 0.35;
+    p.freeShoulderL[2] = 0.35;
+    p.freeElbowL[0] = -0.45 - crouch * 0.3;
+    p.weaponPos[0] = 0.22;
+    p.weaponPos[1] = -0.22;
+    p.weaponPos[2] = 0.1;
+    p.weaponDir[0] = 0.25;
+    p.weaponDir[1] = 0.2;
+    p.weaponDir[2] = -0.94;
+    p.weaponRoll = -0.3;
+    p.gripTarget = 0;
+    p.cape[0] = 0.25 + crouch * 0.5;
+    p.pauldronL[0] = 0.12;
+    p.pauldronR[0] = 0.12;
+  }
+
+  private buildHurt(input: GutsAnimationInput): void {
+    const p = this.pose;
+    this.makeCombatBase(p);
+    const heavy = input.hurtKind === 'heavy';
+    const broken = input.state === 'guardBreak' || input.hurtKind === 'guardBreak';
+    const t = clamp(this.stateTime / (broken ? 1.3 : 0.55), 0, 1);
+    const hit = Math.sin(Math.min(1, t) * Math.PI);
+    const strength = broken ? 1.2 : heavy ? 1 : 0.6;
+    p.hipY = -0.03 - hit * 0.06 * strength;
+    p.hips[0] = -0.12 * strength - hit * 0.15;
+    p.hips[1] = (broken ? 0.2 : -0.08) * hit;
+    p.spine[0] = -0.18 * hit * strength;
+    p.spine[1] = (broken ? 0.15 : -0.1) * hit;
+    p.chest[0] = -0.2 * hit * strength;
+    p.chest[1] = (broken ? 0.18 : -0.14) * hit;
+    p.head[0] = 0.18 * hit;
+    p.head[1] = -0.1 * hit;
+    p.thighL[0] = -0.15 - hit * 0.15;
+    p.thighR[0] = 0.16 + hit * 0.15;
+    p.kneeL[0] = 0.3 + hit * 0.22;
+    p.kneeR[0] = 0.25 + hit * 0.18;
+    p.freeShoulderL[0] = 0.08 + hit * 0.4;
+    p.freeShoulderL[2] = 0.3 + hit * 0.4;
+    p.freeElbowL[0] = -0.3 - hit * 0.15;
+    p.weaponPos[0] = 0.2;
+    p.weaponPos[1] = -0.24;
+    p.weaponPos[2] = 0.13;
+    p.weaponDir[0] = 0.25;
+    p.weaponDir[1] = -0.3;
+    p.weaponDir[2] = -0.9;
+    p.weaponRoll = -0.2;
+    p.gripTarget = 0.15;
+    p.cape[0] = 0.1 + hit * 0.2;
+    p.pauldronL[0] = 0.05;
+    p.pauldronR[0] = 0.05;
+  }
+
+  private buildCelebration(input: GutsAnimationInput): void {
+    const p = this.pose;
+    this.makeCombatBase(p);
+    const breathe = Math.sin(this.time * 1.3);
+    p.hipY = 0.01 + breathe * 0.006;
+    p.hips[1] = 0.06;
+    p.spine[0] = -0.02;
+    p.chest[0] = -0.08;
+    p.head[0] = -0.12;
+    p.freeShoulderL[0] = -0.35;
+    p.freeShoulderL[2] = 0.45;
+    p.freeElbowL[0] = -0.8;
+    p.weaponPos[0] = 0.01;
+    p.weaponPos[1] = 0.03;
+    p.weaponPos[2] = 0.3;
+    p.weaponDir[0] = 0.02;
+    p.weaponDir[1] = 0.95;
+    p.weaponDir[2] = 0.2;
+    p.weaponRoll = 0.1;
+    p.gripTarget = 0;
+    p.cape[0] = 0.18;
+    void input;
+  }
+
+  private buildDeath(input: GutsAnimationInput): void {
+    const p = this.pose;
+    this.makeCombatBase(p);
+    const t = clamp(input.deathTime / 1.1, 0, 1);
+    const eased = easeOutCubic(t);
+    p.hipY = -0.03 - eased * 0.35;
+    p.hips[0] = 0.04 + eased * 0.55;
+    p.hips[1] = 0.15 * eased;
+    p.spine[0] = 0.1 + eased * 0.2;
+    p.chest[0] = 0.08 + eased * 0.3;
+    p.head[0] = -0.1 + eased * 0.55;
+    p.thighL[0] = -0.2 - eased * 0.4;
+    p.thighR[0] = 0.2 + eased * 0.3;
+    p.kneeL[0] = 0.3 + eased * 0.65;
+    p.kneeR[0] = 0.3 + eased * 0.5;
+    p.ankleL[0] = -0.1;
+    p.ankleR[0] = -0.1;
+    p.freeShoulderL[0] = 0.2 + eased * 0.6;
+    p.freeShoulderL[2] = 0.25;
+    p.freeElbowL[0] = -0.2;
+    p.weaponPos[0] = 0.24;
+    p.weaponPos[1] = -0.3 - eased * 0.15;
+    p.weaponPos[2] = 0.15;
+    p.weaponDir[0] = 0.4;
+    p.weaponDir[1] = -0.5;
+    p.weaponDir[2] = -0.75;
+    p.weaponRoll = -0.2;
+    p.gripTarget = clamp(1 - eased * 1.5, 0, 1);
+    p.cape[0] = 0.25 + eased * 0.4;
+    p.pauldronL[0] = 0.12;
+    p.pauldronR[0] = 0.12;
+  }
+
+  private buildAttack(input: GutsAnimationInput, base: Pose): void {
+    const def = input.attackDef!;
+    const elapsed = input.attackElapsed;
+    const windup = Math.max(0.01, def.windup);
+    const active = Math.max(0.01, def.active);
+    const recover = Math.max(0.01, def.recover);
+    const activeEnd = windup + active;
+    const end = activeEnd + recover;
+
+    copyPose(this.windupPose, base);
+    copyPose(this.followPose, base);
+    this.makeAttackKeys(input.attackKind ?? 'normal', input.comboIndex, this.windupPose, this.followPose);
+
+    let t = 0;
+    let phase: 'base' | 'windup' | 'follow' | 'recover' = 'base';
+    if (elapsed < windup) {
+      t = easeInOutCubic(clamp(elapsed / windup, 0, 1));
+      phase = 'windup';
+    } else if (elapsed < activeEnd) {
+      t = easeOutCubic(clamp((elapsed - windup) / active, 0, 1));
+      phase = 'follow';
+    } else {
+      t = easeInOutCubic(clamp((elapsed - activeEnd) / recover, 0, 1));
+      phase = 'recover';
+    }
+    if (phase === 'windup') this.blendFromTo(this.pose, base, this.windupPose, t);
+    else if (phase === 'follow') this.blendFromTo(this.pose, this.windupPose, this.followPose, t);
+    else if (phase === 'recover') this.blendFromTo(this.pose, this.followPose, base, t);
+    else copyPose(this.pose, base);
+
+    // Stabilize the head against the torso whip.
+    this.pose.head[1] -= this.pose.chest[1] * 0.35;
+    this.pose.head[2] -= this.pose.hips[2] * 0.25;
+    void end;
+  }
+
+  private blendFromTo(out: Pose, a: Pose, b: Pose, t: number): void {
+    blendPose(out, a, b, t);
+  }
+
+  private makeAttackKeys(kind: AttackKind, comboIndex: number, windup: Pose, follow: Pose): void {
+    if (kind === 'normal') {
+      if (comboIndex === 0) this.normalOneKeys(windup, follow);
+      else if (comboIndex === 1) this.normalTwoKeys(windup, follow);
+      else this.normalThreeKeys(windup, follow);
+    } else if (kind === 'heavy') {
+      this.heavyKeys(windup, follow);
+    } else {
+      this.spinKeys(windup, follow);
+    }
+  }
+
+  private normalOneKeys(windup: Pose, follow: Pose): void {
+    // Wind up to the right side, with a rearward weight shift.
+    windup.hips[1] = 0.36;
+    windup.hips[2] = 0.12;
+    windup.spine[1] = 0.24;
+    windup.chest[1] = 0.55;
+    windup.chest[0] = 0.02;
+    windup.head[1] = -0.18;
+    windup.hipX = 0.04;
+    windup.hipZ = -0.025;
+    windup.thighL[0] = -0.24;
+    windup.thighR[0] = 0.28;
+    windup.kneeL[0] = 0.32;
+    windup.kneeR[0] = 0.35;
+    windup.weaponPos[0] = 0.17;
+    windup.weaponPos[1] = -0.08;
+    windup.weaponPos[2] = 0.27;
+    windup.weaponDir[0] = 0.72;
+    windup.weaponDir[1] = 0.32;
+    windup.weaponDir[2] = -0.6;
+    windup.weaponRoll = 0.25;
+    windup.freeShoulderL[0] = -0.2;
+    windup.freeShoulderL[2] = 0.4;
+    windup.pauldronL[0] = -0.12;
+    windup.cape[0] = 0.14;
+    windup.gripTarget = 1;
+
+    // Sweep through the front and finish across the left.
+    follow.hips[1] = -0.32;
+    follow.hips[2] = -0.1;
+    follow.spine[1] = -0.25;
+    follow.chest[1] = -0.55;
+    follow.chest[0] = 0.08;
+    follow.head[1] = 0.2;
+    follow.hipX = -0.04;
+    follow.hipZ = 0.05;
+    follow.thighL[0] = -0.3;
+    follow.thighR[0] = 0.2;
+    follow.kneeL[0] = 0.4;
+    follow.kneeR[0] = 0.3;
+    follow.weaponPos[0] = -0.02;
+    follow.weaponPos[1] = -0.18;
+    follow.weaponPos[2] = 0.32;
+    follow.weaponDir[0] = -0.92;
+    follow.weaponDir[1] = 0.02;
+    follow.weaponDir[2] = 0.3;
+    follow.weaponRoll = -0.15;
+    follow.freeShoulderL[0] = -0.7;
+    follow.freeShoulderL[2] = 0.1;
+    follow.pauldronL[0] = 0.1;
+    follow.cape[0] = 0.2;
+    follow.gripTarget = 1;
+  }
+
+  private normalTwoKeys(windup: Pose, follow: Pose): void {
+    windup.hips[1] = -0.28;
+    windup.hips[2] = -0.12;
+    windup.spine[1] = -0.16;
+    windup.chest[1] = -0.32;
+    windup.chest[0] = -0.12;
+    windup.head[1] = 0.15;
+    windup.hipX = -0.02;
+    windup.thighL[0] = -0.26;
+    windup.thighR[0] = 0.2;
+    windup.kneeL[0] = 0.38;
+    windup.kneeR[0] = 0.3;
+    windup.weaponPos[0] = 0.02;
+    windup.weaponPos[1] = -0.02;
+    windup.weaponPos[2] = 0.27;
+    windup.weaponDir[0] = -0.45;
+    windup.weaponDir[1] = 0.82;
+    windup.weaponDir[2] = -0.25;
+    windup.weaponRoll = -0.2;
+    windup.freeShoulderL[0] = -0.4;
+    windup.pauldronL[0] = -0.18;
+    windup.cape[0] = 0.1;
+    windup.gripTarget = 1;
+
+    follow.hips[1] = 0.3;
+    follow.hips[2] = 0.1;
+    follow.spine[1] = 0.2;
+    follow.chest[1] = 0.48;
+    follow.chest[0] = 0.18;
+    follow.head[1] = -0.2;
+    follow.hipX = 0.03;
+    follow.hipZ = 0.04;
+    follow.thighL[0] = -0.32;
+    follow.thighR[0] = 0.24;
+    follow.kneeL[0] = 0.44;
+    follow.kneeR[0] = 0.28;
+    follow.weaponPos[0] = 0.1;
+    follow.weaponPos[1] = -0.23;
+    follow.weaponPos[2] = 0.33;
+    follow.weaponDir[0] = 0.82;
+    follow.weaponDir[1] = -0.5;
+    follow.weaponDir[2] = 0.27;
+    follow.weaponRoll = 0.25;
+    follow.freeShoulderL[0] = -0.9;
+    follow.freeShoulderL[2] = 0.15;
+    follow.pauldronL[0] = 0.06;
+    follow.cape[0] = 0.22;
+    follow.gripTarget = 1;
+  }
+
+  private normalThreeKeys(windup: Pose, follow: Pose): void {
+    windup.hips[0] = -0.04;
+    windup.hips[1] = 0.12;
+    windup.spine[0] = -0.1;
+    windup.chest[0] = -0.18;
+    windup.chest[1] = 0.16;
+    windup.head[0] = 0.12;
+    windup.hipY = -0.02;
+    windup.hipZ = -0.04;
+    windup.thighL[0] = -0.3;
+    windup.thighR[0] = 0.25;
+    windup.kneeL[0] = 0.4;
+    windup.kneeR[0] = 0.3;
+    windup.weaponPos[0] = 0.01;
+    windup.weaponPos[1] = 0.02;
+    windup.weaponPos[2] = 0.28;
+    windup.weaponDir[0] = 0.04;
+    windup.weaponDir[1] = 0.94;
+    windup.weaponDir[2] = -0.32;
+    windup.weaponRoll = 0.1;
+    windup.freeShoulderL[0] = -0.55;
+    windup.pauldronL[0] = -0.2;
+    windup.cape[0] = 0.16;
+    windup.gripTarget = 1;
+
+    follow.hips[0] = 0.22;
+    follow.hips[1] = -0.05;
+    follow.spine[0] = 0.2;
+    follow.chest[0] = 0.32;
+    follow.chest[2] = 0.02;
+    follow.head[0] = -0.3;
+    follow.hipY = -0.12;
+    follow.hipZ = 0.07;
+    follow.thighL[0] = -0.38;
+    follow.thighR[0] = 0.34;
+    follow.kneeL[0] = 0.55;
+    follow.kneeR[0] = 0.38;
+    follow.weaponPos[0] = 0.01;
+    follow.weaponPos[1] = -0.24;
+    follow.weaponPos[2] = 0.35;
+    follow.weaponDir[0] = 0.04;
+    follow.weaponDir[1] = -0.6;
+    follow.weaponDir[2] = 0.62;
+    follow.weaponRoll = 0.2;
+    follow.freeShoulderL[0] = -0.2;
+    follow.pauldronL[0] = 0.18;
+    follow.cape[0] = 0.3;
+    follow.gripTarget = 1;
+  }
+
+  private heavyKeys(windup: Pose, follow: Pose): void {
+    this.normalThreeKeys(windup, follow);
+    windup.hips[0] = -0.1;
+    windup.chest[0] = -0.28;
+    windup.chest[1] = 0.3;
+    windup.hipZ = -0.07;
+    windup.weaponPos[0] = 0.08;
+    windup.weaponPos[1] = 0.08;
+    windup.weaponDir[0] = -0.35;
+    windup.weaponDir[1] = 0.83;
+    windup.weaponDir[2] = -0.35;
+    windup.weaponRoll = -0.1;
+    windup.kneeL[0] = 0.48;
+    windup.kneeR[0] = 0.4;
+    follow.hips[0] = 0.35;
+    follow.chest[0] = 0.48;
+    follow.hipY = -0.2;
+    follow.weaponPos[1] = -0.3;
+    follow.weaponDir[0] = -0.1;
+    follow.weaponDir[1] = -0.7;
+    follow.weaponDir[2] = 0.55;
+    follow.kneeL[0] = 0.68;
+    follow.kneeR[0] = 0.5;
+    follow.thighL[0] = -0.48;
+    follow.thighR[0] = 0.4;
+    follow.cape[0] = 0.35;
+    follow.gripTarget = 1;
+  }
+
+  private spinKeys(windup: Pose, follow: Pose): void {
+    windup.hips[1] = 0.38;
+    windup.hips[2] = 0.15;
+    windup.spine[1] = 0.25;
+    windup.chest[1] = 0.42;
+    windup.hipY = -0.08;
+    windup.thighL[0] = -0.25;
+    windup.thighR[0] = 0.24;
+    windup.kneeL[0] = 0.4;
+    windup.kneeR[0] = 0.34;
+    windup.weaponPos[0] = 0.02;
+    windup.weaponPos[1] = -0.14;
+    windup.weaponPos[2] = 0.34;
+    windup.weaponDir[0] = 0.8;
+    windup.weaponDir[1] = 0.12;
+    windup.weaponDir[2] = -0.4;
+    windup.weaponRoll = 0.2;
+    windup.pauldronL[0] = -0.12;
+    windup.cape[0] = 0.18;
+    windup.gripTarget = 1;
+
+    follow.hips[1] = -0.3;
+    follow.hips[2] = -0.12;
+    follow.spine[1] = -0.22;
+    follow.chest[1] = -0.3;
+    follow.hipY = -0.12;
+    follow.thighL[0] = -0.3;
+    follow.thighR[0] = 0.3;
+    follow.kneeL[0] = 0.45;
+    follow.kneeR[0] = 0.4;
+    follow.weaponPos[0] = 0.02;
+    follow.weaponPos[1] = -0.08;
+    follow.weaponPos[2] = 0.37;
+    follow.weaponDir[0] = -0.95;
+    follow.weaponDir[1] = 0.08;
+    follow.weaponDir[2] = 0.3;
+    follow.weaponRoll = -0.2;
+    follow.pauldronL[0] = 0.1;
+    follow.cape[0] = 0.45;
+    follow.gripTarget = 1;
+  }
+
+  private applyPose(lambda: number, dt: number): void {
+    const p = this.pose;
+    const rig = this.rig;
+    rig.hips.position.x = damp(rig.hips.position.x, this.baseHipsX + p.hipX, lambda * 0.7, dt);
+    rig.hips.position.y = damp(rig.hips.position.y, this.baseHipsY + p.hipY, lambda * 0.8, dt);
+    rig.hips.position.z = damp(rig.hips.position.z, this.baseHipsZ + p.hipZ, lambda * 0.7, dt);
+    this.setRotation(rig.hips, p.hips, lambda, dt);
+    this.setRotation(rig.spine, p.spine, lambda, dt);
+    this.setRotation(rig.chest, p.chest, lambda, dt);
+    this.setRotation(rig.neck, p.neck, lambda, dt);
+    this.setRotation(rig.head, p.head, lambda, dt);
+    this.setRotation(rig.legL, p.thighL, lambda, dt);
+    this.setRotation(rig.legR, p.thighR, lambda, dt);
+    this.setRotation(rig.kneeL, p.kneeL, lambda, dt);
+    this.setRotation(rig.kneeR, p.kneeR, lambda, dt);
+    this.setRotation(rig.ankleL, p.ankleL, lambda, dt);
+    this.setRotation(rig.ankleR, p.ankleR, lambda, dt);
+    this.setRotation(rig.shoulderL, p.freeShoulderL, lambda, dt);
+    this.setRotation(rig.elbowL, p.freeElbowL, lambda, dt);
+    this.setRotation(rig.wristL, p.freeWristL, lambda * 0.7, dt);
+    this.setRotation(rig.pauldronL, p.pauldronL, lambda, dt);
+    this.setRotation(rig.pauldronR, p.pauldronR, lambda, dt);
+    this.setRotation(rig.cape, p.cape, lambda * 0.4, dt);
+    this.gripWeight = damp(this.gripWeight, p.gripTarget, lambda * 0.7, dt);
+  }
+
+  private setRotation(object: THREE.Object3D, target: Vec3, lambda: number, dt: number): void {
+    object.rotation.x = damp(object.rotation.x, target[0], lambda, dt);
+    object.rotation.y = damp(object.rotation.y, target[1], lambda, dt);
+    object.rotation.z = damp(object.rotation.z, target[2], lambda, dt);
+  }
+
+  private applyWeaponTarget(dt: number, attacking: boolean): void {
+    const p = this.pose;
+    this.socketTarget.set(p.weaponPos[0], p.weaponPos[1], p.weaponPos[2]);
+    const dir = new THREE.Vector3(p.weaponDir[0], p.weaponDir[1], p.weaponDir[2]);
+    if (dir.lengthSq() < 1e-5) dir.set(0, 1, 0);
+    dir.normalize();
+    qAlign.setFromUnitVectors(UP, dir);
+    qRoll.setFromAxisAngle(UP, p.weaponRoll);
+    this.socketQuat.copy(qAlign).multiply(qRoll);
+
+    if (!this.weaponInitialized) {
+      this.rig.weaponSocket.position.copy(this.socketTarget);
+      this.currentSocketQuat.copy(this.socketQuat);
+      this.rig.weaponSocket.quaternion.copy(this.currentSocketQuat);
+      this.weaponInitialized = true;
+      return;
+    }
+    const lambda = attacking ? 76 : 18;
+    const blend = 1 - Math.exp(-lambda * dt);
+    this.rig.weaponSocket.position.lerp(this.socketTarget, blend);
+    this.currentSocketQuat.slerp(this.socketQuat, blend);
+    this.rig.weaponSocket.quaternion.copy(this.currentSocketQuat);
+  }
+
+  private solveHands(dt: number, input: GutsAnimationInput): void {
+    const rig = this.rig;
+    rig.chest.getWorldQuaternion(chestQuat);
+    rightDir.set(1, 0, 0).applyQuaternion(chestQuat);
+    forwardDir.set(0, 0, 1).applyQuaternion(chestQuat);
+    rig.weaponSocket.getWorldQuaternion(this.swordWorldQuat);
+
+    rig.gripMain.getWorldPosition(gripWorld);
+    poleDir.copy(rightDir).multiplyScalar(0.75).addScaledVector(DOWN, 0.85).addScaledVector(forwardDir, 0.18).normalize();
+    solveTwoBoneIK({
+      upper: rig.shoulderR,
+      lower: rig.elbowR,
+      end: rig.wristR,
+      targetWorld: gripWorld,
+      upperLength: rig.armLengths.upper,
+      lowerLength: rig.armLengths.lower,
+      poleDirection: poleDir,
+      weight: 1,
+      endWorldQuaternion: this.handWorldTarget.copy(this.swordWorldQuat).multiply(handOffset),
+    });
+
+    if (this.gripWeight > 0.01) {
+      rig.gripOff.getWorldPosition(gripWorld);
+      poleDir.copy(rightDir).multiplyScalar(-0.7).addScaledVector(DOWN, 0.9).addScaledVector(forwardDir, 0.2).normalize();
+      solveTwoBoneIK({
+        upper: rig.shoulderL,
+        lower: rig.elbowL,
+        end: rig.wristL,
+        targetWorld: gripWorld,
+        upperLength: rig.armLengths.upper,
+        lowerLength: rig.armLengths.lower,
+        poleDirection: poleDir,
+        weight: this.gripWeight,
+        endWorldQuaternion: this.handWorldTarget.copy(this.swordWorldQuat).multiply(handOffset),
+      });
+    }
+    void dt;
+    void input;
+  }
+}

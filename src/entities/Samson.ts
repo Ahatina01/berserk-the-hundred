@@ -809,6 +809,12 @@ export class Samson implements LockTarget {
     apply(rig.legR, legR, 0, 0);
     apply(rig.kneeL, kneeL, 0, 0);
     apply(rig.kneeR, kneeR, 0, 0);
+
+    // Samson's tower shield is strapped to the forearm. Counter-rotate it
+    // against the arm chain so it stays upright and reads as a shield rather
+    // than a suitcase while he idles, advances and bashes.
+    rig.shieldGroup.rotation.x = -(rig.torso.rotation.x + rig.shoulderL.rotation.x + rig.elbowL.rotation.x) * 0.9;
+    rig.shieldGroup.rotation.z = -rig.shoulderL.rotation.z * 0.55;
   }
 
   private animateDeath(dt: number): void {

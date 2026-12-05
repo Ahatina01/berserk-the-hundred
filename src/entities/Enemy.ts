@@ -27,6 +27,7 @@ import {
 } from '../utils/math';
 import { basic } from '../utils/materials';
 import { createBlobShadow } from '../effects/BlobShadow';
+import { solveTwoBoneIK } from '../animation/TwoBoneIK';
 
 export type EnemyState =
   | 'idle'
@@ -52,6 +53,10 @@ export interface EnemyContext {
 
 const warningMaterial = basic(0x6e2118, { transparent: true, opacity: 0.2, additive: true, depthWrite: false });
 let warningGeometry: THREE.RingGeometry | null = null;
+
+const ikTarget = new THREE.Vector3();
+const ikPole = new THREE.Vector3();
+const ikQuat = new THREE.Quaternion();
 
 const IDLE_SWORD = {
   shoulderR: [-0.16, -0.05, 0.17] as number[],
@@ -696,6 +701,21 @@ export class Enemy implements LockTarget {
       shoulderL = -0.35;
       shoulderLz = -0.55;
       elbowL = -0.9;
+    } else if (this.typeId === 'spearman') {
+      // Spear guard across the body: right hand near the centre line so the
+      // left hand can genuinely support the shaft at combat distance.
+      shoulderR = -0.55;
+      shoulderRz = -0.6;
+      elbowR = -0.95;
+      shoulderL = -0.28;
+      shoulderLz = -0.24;
+      elbowL = -0.5;
+    } else if (this.typeId === 'heavy') {
+      shoulderR = -0.3;
+      elbowR = -0.62;
+      shoulderL = -0.22;
+      shoulderLz = -0.18;
+      elbowL = -0.42;
     }
 
     if (this.state === 'idle') {
@@ -843,6 +863,26 @@ export class Enemy implements LockTarget {
     apply(rig.kneeL, kneeL, 0, 0);
     apply(rig.kneeR, kneeR, 0, 0);
     apply(rig.weapon, weaponX, weaponY, weaponZ);
+
+    // Spearmen and axe-men support the shaft with their free hand. Solving the
+    // left arm against a marker on the weapon keeps the grip together through
+    // wind-up, strike and recovery instead of approximating it by angles.
+    if (rig.twoHanded) {
+      rig.root.updateWorldMatrix(true, true);
+      rig.weaponSupport.getWorldPosition(ikTarget);
+      rig.root.getWorldQuaternion(ikQuat);
+      ikPole.set(-1, -0.55, 0.25).applyQuaternion(ikQuat);
+      solveTwoBoneIK({
+        upper: rig.shoulderL,
+        lower: rig.elbowL,
+        end: rig.wristL,
+        targetWorld: ikTarget,
+        upperLength: 0.33 * this.scale,
+        lowerLength: 0.36 * this.scale,
+        poleDirection: ikPole,
+        weight: 1,
+      });
+    }
   }
 
   dispose(scene: THREE.Scene): void {

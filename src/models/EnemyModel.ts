@@ -19,6 +19,8 @@ export interface EnemyRig {
   shoulderR: THREE.Group;
   elbowL: THREE.Group;
   elbowR: THREE.Group;
+  wristL: THREE.Object3D;
+  wristR: THREE.Object3D;
   legL: THREE.Group;
   legR: THREE.Group;
   kneeL: THREE.Group;
@@ -26,7 +28,63 @@ export interface EnemyRig {
   weapon: THREE.Group;
   weaponFist: THREE.Object3D;
   weaponTip: THREE.Object3D;
+  weaponSupport: THREE.Object3D;
+  twoHanded: boolean;
   scale: number;
+}
+
+function addTaperedBox(
+  parts: THREE.BufferGeometry[],
+  topWidth: number,
+  bottomWidth: number,
+  height: number,
+  topDepth: number,
+  bottomDepth: number,
+  color: number,
+  x: number,
+  y: number,
+  z: number,
+  rx = 0,
+  ry = 0,
+  rz = 0,
+): void {
+  const hh = height * 0.5;
+  const tw = topWidth * 0.5;
+  const bw = bottomWidth * 0.5;
+  const td = topDepth * 0.5;
+  const bd = bottomDepth * 0.5;
+  const positions = new Float32Array([
+    -bw, -hh, -bd, bw, -hh, -bd, bw, -hh, bd, -bw, -hh, bd,
+    -tw, hh, -td, tw, hh, -td, tw, hh, td, -tw, hh, td,
+  ]);
+  const indices = [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 5, 1, 0, 4, 5, 1, 6, 2, 1, 5, 6, 2, 7, 3, 2, 6, 7, 3, 4, 0, 3, 7, 4];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  paintGeometry(geo, color);
+  geo.applyMatrix4(
+    new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+      new THREE.Vector3(1, 1, 1),
+    ),
+  );
+  parts.push(geo);
+}
+
+function addRivet(
+  parts: THREE.BufferGeometry[],
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  color: number,
+): void {
+  const geo = new THREE.SphereGeometry(radius, 5, 4);
+  paintGeometry(geo, color);
+  geo.translate(x, y, z);
+  parts.push(geo);
 }
 
 interface JointGeometries {
@@ -47,6 +105,8 @@ interface JointGeometries {
 interface Template {
   geometries: JointGeometries;
   weaponScale: number;
+  supportOffsetY: number;
+  twoHanded: boolean;
 }
 
 const VARIANTS = 3;
@@ -168,39 +228,48 @@ function buildTemplate(type: EnemyTypeId, def: EnemyTypeDef, variant: number): T
 
   // ------------------------------ hips ------------------------------
   const hipParts: THREE.BufferGeometry[] = [];
-  addColoredBox(hipParts, 0.34, 0.2, 0.23, palette.cloth, 0, 0, 0);
-  addColoredBox(hipParts, 0.37, 0.07, 0.25, palette.leatherDark, 0, 0.1, 0);
+  addTaperedBox(hipParts, 0.32, 0.35, 0.2, 0.22, 0.24, palette.cloth, 0, 0, 0);
+  addColoredBox(hipParts, 0.37, 0.065, 0.25, palette.leatherDark, 0, 0.1, 0);
   if (isHeavy) {
-    addColoredBox(hipParts, 0.42, 0.22, 0.28, palette.armorDark, 0, -0.02, 0);
-    addColoredBox(hipParts, 0.12, 0.28, 0.04, palette.armor, -0.16, -0.2, 0.11);
-    addColoredBox(hipParts, 0.12, 0.28, 0.04, palette.armor, 0.16, -0.2, 0.11);
+    addTaperedBox(hipParts, 0.38, 0.42, 0.22, 0.26, 0.29, palette.armorDark, 0, -0.02, 0);
+    addColoredBox(hipParts, 0.13, 0.3, 0.04, palette.armor, -0.16, -0.2, 0.12, 0.1, 0, 0.05);
+    addColoredBox(hipParts, 0.13, 0.3, 0.04, palette.armor, 0.16, -0.2, 0.12, 0.1, 0, -0.05);
+    addRivet(hipParts, 0, 0.06, 0.138, 0.016, palette.metal);
   } else {
-    addColoredBox(hipParts, 0.13, 0.27, 0.035, palette.clothAlt, -0.11, -0.21, 0.1, 0.06, 0, 0.06);
-    addColoredBox(hipParts, 0.13, 0.27, 0.035, palette.clothAlt, 0.11, -0.21, 0.1, -0.06, 0, -0.06);
+    addColoredBox(hipParts, 0.13, 0.28, 0.035, palette.clothAlt, -0.11, -0.22, 0.1, 0.06, 0, 0.08);
+    addColoredBox(hipParts, 0.13, 0.28, 0.035, palette.clothAlt, 0.11, -0.22, 0.1, -0.06, 0, -0.08);
+    addColoredBox(hipParts, 0.12, 0.1, 0.025, palette.armorDark, -0.12, -0.08, 0.13, 0, 0, 0.18);
+    addColoredBox(hipParts, 0.12, 0.1, 0.025, palette.armorDark, 0.12, -0.08, 0.13, 0, 0, -0.18);
   }
-  addColoredBox(hipParts, 0.08, 0.06, 0.025, 0x6f5c3b, 0, 0.09, 0.135);
+  addColoredBox(hipParts, 0.08, 0.055, 0.025, 0x6f5c3b, 0, 0.09, 0.14);
 
   // ------------------------------ torso ------------------------------
   const torsoParts: THREE.BufferGeometry[] = [];
-  addColoredBox(torsoParts, 0.28, 0.22, 0.2, palette.cloth, 0, 0.0, 0);
-  addColoredBox(torsoParts, 0.44, 0.4, 0.27, palette.armor, 0, 0.26, 0);
+  addTaperedBox(torsoParts, 0.32, 0.3, 0.22, 0.22, 0.2, palette.cloth, 0, 0.0, 0);
+  addTaperedBox(torsoParts, 0.46, 0.32, 0.4, 0.28, 0.23, isHeavy ? palette.armorDark : palette.armor, 0, 0.27, 0);
   if (isHeavy) {
-    addColoredBox(torsoParts, 0.52, 0.46, 0.32, palette.armorDark, 0, 0.25, 0);
-    addColoredBox(torsoParts, 0.46, 0.36, 0.06, palette.armor, 0, 0.28, 0.16);
-    addColoredBox(torsoParts, 0.34, 0.05, 0.02, palette.armorLight, 0, 0.41, 0.19);
-    addColoredBox(torsoParts, 0.1, 0.34, 0.015, 0x6e5a3f, 0, 0.22, 0.2);
+    addTaperedBox(torsoParts, 0.53, 0.38, 0.43, 0.33, 0.25, palette.armorDark, 0, 0.27, 0);
+    addTaperedBox(torsoParts, 0.46, 0.32, 0.35, 0.06, 0.05, palette.armor, 0, 0.28, 0.16);
+    addColoredBox(torsoParts, 0.34, 0.05, 0.025, palette.armorLight, 0, 0.43, 0.19);
+    addColoredBox(torsoParts, 0.1, 0.35, 0.02, 0x6e5a3f, 0, 0.23, 0.2);
+    addColoredBox(torsoParts, 0.28, 0.24, 0.04, palette.armor, 0, 0.02, 0.15);
+    addRivet(torsoParts, -0.14, 0.43, 0.195, 0.014, palette.metal);
+    addRivet(torsoParts, 0.14, 0.43, 0.195, 0.014, palette.metal);
   } else {
-    addColoredBox(torsoParts, 0.4, 0.32, 0.05, palette.armorDark, 0, 0.28, 0.145);
-    addColoredBox(torsoParts, 0.28, 0.045, 0.02, palette.armorLight, 0, 0.4, 0.175);
-    addColoredBox(torsoParts, 0.09, 0.25, 0.02, palette.leather, 0, 0.17, 0.17);
-    addColoredBox(torsoParts, 0.1, 0.05, 0.022, palette.metal, 0, 0.27, 0.18);
+    addColoredBox(torsoParts, 0.4, 0.32, 0.05, palette.armorDark, 0, 0.29, 0.145);
+    addColoredBox(torsoParts, 0.28, 0.045, 0.02, palette.armorLight, 0, 0.41, 0.175);
+    addColoredBox(torsoParts, 0.09, 0.27, 0.02, palette.leather, 0, 0.18, 0.17);
+    addColoredBox(torsoParts, 0.1, 0.05, 0.022, palette.metal, 0, 0.28, 0.18);
+    addColoredBox(torsoParts, 0.055, 0.42, 0.02, palette.leatherDark, -0.13, 0.18, 0.185, 0, 0, -0.28);
+    addRivet(torsoParts, 0.13, 0.4, 0.19, 0.012, palette.metal);
   }
-  addColoredBox(torsoParts, 0.34, 0.08, 0.23, palette.leatherDark, 0, -0.08, 0);
+  addColoredBox(torsoParts, 0.34, 0.075, 0.23, palette.leatherDark, 0, -0.08, 0);
   addColoredBox(torsoParts, 0.34, 0.085, 0.28, palette.leather, 0, 0.49, 0);
   addColoredBox(torsoParts, 0.22, 0.08, 0.22, palette.armorDark, 0, 0.55, 0);
+  addColoredBox(torsoParts, 0.34, 0.04, 0.03, palette.metal, 0, 0.53, 0.13);
   // back cloth
-  addColoredBox(torsoParts, 0.3, 0.45, 0.03, palette.clothAlt, 0, -0.27, -0.12, 0.04, 0, 0);
-  addColoredBox(torsoParts, 0.12, 0.25, 0.025, palette.clothAlt, -0.12, -0.53, -0.14, 0.08, 0, 0.05);
+  addTaperedBox(torsoParts, 0.3, 0.2, 0.4, 0.03, 0.025, palette.clothAlt, 0, -0.25, -0.15, 0.04, 0, 0);
+  addColoredBox(torsoParts, 0.12, 0.25, 0.025, palette.clothAlt, -0.12, -0.53, -0.15, 0.08, 0, 0.05);
 
   // ------------------------------ head ------------------------------
   const headParts: THREE.BufferGeometry[] = [];
@@ -308,6 +377,8 @@ function buildTemplate(type: EnemyTypeId, def: EnemyTypeDef, variant: number): T
       weapon,
     },
     weaponScale: isHeavy ? 1.12 : isSpear ? 1.05 : 1,
+    supportOffsetY: isSpear ? -0.24 : isHeavy ? 0.36 : 0,
+    twoHanded: isSpear || isHeavy,
   };
 }
 
@@ -377,6 +448,13 @@ export function createEnemyModel(type: EnemyTypeId, def: EnemyTypeDef, seed: num
   shoulderR.add(elbowR);
   attachMesh(elbowR, g.forearmR);
 
+  const wristL = new THREE.Object3D();
+  wristL.position.set(0, -0.36, 0.01);
+  elbowL.add(wristL);
+  const wristR = new THREE.Object3D();
+  wristR.position.set(0, -0.36, 0.01);
+  elbowR.add(wristR);
+
   const legL = new THREE.Group();
   legL.position.set(-0.13, -0.08, 0);
   hips.add(legL);
@@ -415,6 +493,11 @@ export function createEnemyModel(type: EnemyTypeId, def: EnemyTypeDef, seed: num
   else weaponTip.position.set(0, 1.05, 0);
   weapon.add(weaponTip);
 
+  // Second-hand grip marker on the shaft, used by the left-arm IK.
+  const weaponSupport = new THREE.Object3D();
+  weaponSupport.position.set(0, template.supportOffsetY, 0);
+  weapon.add(weaponSupport);
+
   const variation = 0.94 + ((seed * 37) % 11) * 0.012;
   root.scale.setScalar(def.scale * variation);
 
@@ -427,6 +510,8 @@ export function createEnemyModel(type: EnemyTypeId, def: EnemyTypeDef, seed: num
     shoulderR,
     elbowL,
     elbowR,
+    wristL,
+    wristR,
     legL,
     legR,
     kneeL,
@@ -434,6 +519,8 @@ export function createEnemyModel(type: EnemyTypeId, def: EnemyTypeDef, seed: num
     weapon,
     weaponFist,
     weaponTip,
+    weaponSupport,
+    twoHanded: template.twoHanded,
     scale: def.scale * variation,
   };
 }
