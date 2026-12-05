@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PLAYER, type AttackDef, type DifficultyPreset } from '../config/gameConfig';
+import { PLAYER, RAGE, type AttackDef, type DifficultyPreset } from '../config/gameConfig';
 import { buildGuts, type GutsRig } from '../models/GutsModel';
 import { InputManager } from '../core/InputManager';
 import type { World } from '../world/World';
@@ -60,6 +60,9 @@ export class Player {
   attackDef: AttackDef | null = null;
   attackKind: AttackKind = 'normal';
   attackElapsed = 0;
+  private rageCharge = 0;
+  private rageRemaining = 0;
+  private rageActivation = 0;
   comboIndex = 0;
   damageMultiplier: number;
   dodgeTime = 0;
@@ -136,6 +139,7 @@ export class Player {
     this.yaw = Math.PI;
     this.health = this.maxHealth;
     this.stamina = this.maxStamina;
+    this.clearRage();
     this.state = 'idle';
     this.blocking = false;
     this.exhausted = false;
@@ -181,14 +185,55 @@ export class Player {
   }
 
   get isInvulnerable(): boolean {
-    return this.invulnerabilityTimer > 0;
+    return this.rageActive || this.invulnerabilityTimer > 0;
   }
 
   get isDodging(): boolean {
     return this.state === 'dodge' && this.dodgeTime >= PLAYER.dodge.iframeStart && this.dodgeTime <= PLAYER.dodge.iframeEnd;
   }
 
+  get rageActive(): boolean {
+    return this.rageRemaining > 0;
+  }
+
+  get rageReady(): boolean {
+    return this.rageCharge >= RAGE.max;
+  }
+
+  get rageRatio(): number {
+    return this.rageActive ? this.rageRemaining / RAGE.duration : this.rageCharge / RAGE.max;
+  }
+
+  get ragePulse(): number {
+    return this.rageActivation / RAGE.activationDuration;
+  }
+
+  creditRageKill(): void {
+    if (!this.rageActive && !this.isDead && !this.celebrating) {
+      this.rageCharge = Math.min(RAGE.max, this.rageCharge + RAGE.perKill);
+    }
+  }
+
+  private clearRage(): void {
+    this.rageCharge = 0;
+    this.rageRemaining = 0;
+    this.rageActivation = 0;
+  }
+
+  private activateRage(ctx: PlayerContext): void {
+    this.rageCharge = 0;
+    this.rageRemaining = RAGE.duration;
+    this.rageActivation = RAGE.activationDuration;
+    if (this.state === 'hurt' || this.state === 'guardBreak') this.state = 'idle';
+    const { x, y, z } = this.group.position;
+    ctx.effects.shockwave(x, y, z, 2.8, 0x7d3527, 0.42);
+    ctx.effects.dustBurst(x, y, z, 22, 1.2, 1.7);
+    ctx.camera.addShake(0.35);
+    ctx.audio.playSfx('rage', null, 1.15);
+  }
+
   celebrate(): void {
+    this.clearRage();
     this.celebrating = true;
     this.celebrationTime = 0;
     this.state = 'idle';
@@ -242,6 +287,9 @@ export class Player {
     }
 
     this.updateTimers(dt);
+    this.rageRemaining = this.rageRemaining <= dt + 1e-9 ? 0 : this.rageRemaining - dt;
+    this.rageActivation = Math.max(0, this.rageActivation - dt);
+    if (input.consume('rage') && this.rageReady && !this.celebrating) this.activateRage(ctx);
     if (this.celebrating) this.celebrationTime += dt;
 
     const locked = ctx.lockedTarget && ctx.lockedTarget.alive ? ctx.lockedTarget : null;
@@ -350,6 +398,8 @@ export class Player {
     if (this.blocking) speed = PLAYER.blockSpeed;
     else if (canSprint) speed = PLAYER.sprintSpeed;
 
+    if (this.rageActive) speed *= RAGE.moveSpeed;
+
     let desiredX = 0;
     let desiredZ = 0;
     if (hasMoveInput && !this.celebrating) {
@@ -391,7 +441,8 @@ export class Player {
     }
 
     const wasElapsed = this.attackElapsed;
-    this.attackElapsed += dt;
+    const attackDt = dt * (this.rageActive ? RAGE.attackSpeed : 1);
+    this.attackElapsed += attackDt;
     const activeStart = def.windup;
     const activeEnd = def.windup + def.active;
     const total = activeEnd + def.recover;
@@ -426,10 +477,10 @@ export class Player {
 
     if (wasElapsed < activeEnd && this.attackElapsed >= activeStart) {
       this.attackHitWindow = true;
-      this.sweepStart = clamp((activeStart - wasElapsed) / dt, 0, 1);
-      this.sweepEnd = clamp((activeEnd - wasElapsed) / dt, 0, 1);
+      this.sweepStart = clamp((activeStart - wasElapsed) / attackDt, 0, 1);
+      this.sweepEnd = clamp((activeEnd - wasElapsed) / attackDt, 0, 1);
       this.attackTrailActive = true;
-      if (this.attackKind === 'spin' && this.attackElapsed - dt < activeStart) {
+      if (this.attackKind === 'spin' && wasElapsed < activeStart) {
         ctx.effects.dustBurst(this.group.position.x, this.group.position.y, this.group.position.z, 26, 1.8, 2.2);
         ctx.effects.shockwave(this.group.position.x, this.group.position.y, this.group.position.z, 3.3, 0x6a5a43, 0.55);
         ctx.camera.addShake(0.22);
@@ -446,7 +497,7 @@ export class Player {
     ) {
       const next = this.comboIndex + 1;
       const nextDef = PLAYER.attacks.normal[next];
-      if (this.stamina >= nextDef.stamina) {
+      if (this.canPay(nextDef.stamina)) {
         this.queuedCombo = false;
         this.startAttack('normal', next, cameraYaw, ctx, locked);
         return;
@@ -464,10 +515,6 @@ export class Player {
     if (this.attackElapsed < def.windup * 0.55) {
       const targetYaw = this.getAimYaw(cameraYaw, locked);
       this.yaw = dampAngle(this.yaw, targetYaw, 10, dt);
-    }
-
-    if (this.attackElapsed >= activeStart && this.attackElapsed - dt < activeStart) {
-      // attack grunts/thumps handled through swing audio
     }
 
     if (this.attackElapsed >= total) {
@@ -511,9 +558,10 @@ export class Player {
     else if (kind === 'heavy') def = PLAYER.attacks.heavy;
     else def = PLAYER.attacks.spin;
 
-    if (this.stamina < def.stamina) return;
-    this.stamina -= def.stamina;
-    this.staminaRegenDelay = 0.9;
+    if (!this.canPay(def.stamina)) return;
+    const staminaCost = this.rageActive ? RAGE.attackStamina : def.stamina;
+    this.stamina -= staminaCost;
+    if (staminaCost > 0) this.staminaRegenDelay = 0.9;
     this.exhausted = false;
     this.blocking = false;
     this.state = 'attack';
@@ -550,7 +598,8 @@ export class Player {
 
     let connected = false;
     let blockedAny = false;
-    const damage = def.damage * this.damageMultiplier;
+    const damage = def.damage * this.damageMultiplier * (this.rageActive ? RAGE.damage : 1);
+    const knockback = def.knockback * (this.rageActive ? RAGE.knockback : 1);
     const heavy = this.attackKind !== 'normal';
 
     for (const enemy of ctx.enemies) {
@@ -561,7 +610,7 @@ export class Player {
         damage,
         this.group.position.x,
         this.group.position.z,
-        def.knockback,
+        knockback,
         def.unblockable,
         heavy,
       );
@@ -586,7 +635,7 @@ export class Player {
         damage,
         this.group.position.x,
         this.group.position.z,
-        def.knockback * 0.35,
+        knockback * 0.35,
         def.unblockable,
         heavy,
       );
@@ -636,7 +685,11 @@ export class Player {
       if (this.attackKind === 'heavy') {
         ctx.effects.dustBurst(hitX, position.y, hitZ, 10, 0.7, 1.2);
       }
-      ctx.audio.playSfx(this.attackKind === 'heavy' ? 'hitHeavy' : 'hit', new THREE.Vector3(hitX, hitY, hitZ), 1);
+      ctx.audio.playSfx(
+        this.attackKind === 'heavy' || this.rageActive ? 'hitHeavy' : 'hit',
+        new THREE.Vector3(hitX, hitY, hitZ),
+        this.rageActive ? 1.23 : 1,
+      );
     }
   }
 
@@ -777,8 +830,8 @@ export class Player {
       this.rig.swordTip.getWorldPosition(this.bladeTipWorld);
       // Only the outer part of the blade leaves a ribbon; a full guard-to-tip
       // ribbon becomes a giant opaque fan at this weapon length.
-      this.bladeBaseWorld.lerp(this.bladeTipWorld, 0.52);
-      ctx.effects.swordTrail.update(dt, true, this.bladeBaseWorld, this.bladeTipWorld);
+      this.bladeBaseWorld.lerp(this.bladeTipWorld, this.rageActive ? 0.36 : 0.52);
+      ctx.effects.swordTrail.update(dt, true, this.bladeBaseWorld, this.bladeTipWorld, this.rageActive ? 0.13 : 0.085);
     } else {
       ctx.effects.swordTrail.update(dt, false, null, null);
     }
@@ -790,6 +843,7 @@ export class Player {
 
   receiveHit(damage: number, fromX: number, fromZ: number, unblockable: boolean, heavy: boolean): PlayerHurtResult {
     if (this.isDead) return { outcome: 'dead', damage: 0 };
+    if (this.rageActive) return { outcome: 'invulnerable', damage: 0 };
     const ctx = this.currentContext;
     if (this.invulnerabilityTimer > 0 || this.isDodging) {
       return { outcome: 'dodged', damage: 0 };
@@ -914,6 +968,7 @@ export class Player {
   private die(): void {
     if (this.isDead) return;
     this.isDead = true;
+    this.clearRage();
     this.state = 'dead';
     this.health = 0;
     this.attackDef = null;
@@ -939,7 +994,7 @@ export class Player {
   }
 
   private canPay(cost: number): boolean {
-    return this.stamina >= cost && !this.exhausted;
+    return this.rageActive ? this.stamina >= RAGE.attackStamina : this.stamina >= cost && !this.exhausted;
   }
 
   private getAimYaw(cameraYaw: number, locked: LockTarget | null): number {
@@ -980,6 +1035,8 @@ export class Player {
       attackKind: this.state === 'attack' ? this.attackKind : null,
       attackDef: this.state === 'attack' ? this.attackDef : null,
       attackElapsed: this.attackElapsed,
+      rage: !preview && this.rageActive,
+      ragePulse: preview ? 0 : this.ragePulse,
       comboIndex: this.comboIndex,
       dodgeTime: this.dodgeTime,
       hurtKind: this.hurtKind,

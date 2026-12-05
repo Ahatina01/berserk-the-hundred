@@ -713,6 +713,31 @@ body {
   animation: exhaustedPulse 0.8s ease-in-out infinite;
 }
 
+.rage-bar .bar-track {
+  height: 8px;
+  border-color: #54322d;
+}
+
+.rage-bar .bar-fill {
+  width: 0;
+  background: linear-gradient(90deg, #350f11, #721f1e 74%, #943127);
+}
+
+.rage-bar.ready .bar-fill,
+.rage-bar.active .bar-fill {
+  background: linear-gradient(90deg, #601715, #b44630);
+}
+
+.rage-prompt {
+  position: absolute;
+  right: 7px;
+  top: 0;
+  color: #e48d70;
+  font: 9px var(--mono-font);
+  letter-spacing: 0.1em;
+  text-shadow: 0 1px 3px #000;
+}
+
 @keyframes exhaustedPulse {
   50% {
     opacity: 0.6;

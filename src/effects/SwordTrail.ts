@@ -62,7 +62,7 @@ export class SwordTrail {
     scene.add(this.mesh);
   }
 
-  update(dt: number, active: boolean, base: THREE.Vector3 | null, tip: THREE.Vector3 | null): void {
+  update(dt: number, active: boolean, base: THREE.Vector3 | null, tip: THREE.Vector3 | null, lifetime = 0.085): void {
     // age existing samples
     let write = 0;
     for (let i = 0; i < this.count; i++) {
@@ -101,7 +101,7 @@ export class SwordTrail {
       this.tipPoints[i * 3 + 1] = tip.y;
       this.tipPoints[i * 3 + 2] = tip.z;
       this.ages[i] = 0;
-      this.maxAges[i] = 0.085;
+      this.maxAges[i] = lifetime;
       this.count++;
     }
 

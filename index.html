@@ -25,6 +25,11 @@
               <div class="bar-label">STAMINA</div>
               <div class="bar-track"><div id="stamina-fill" class="bar-fill"></div></div>
             </div>
+            <div class="bar rage-bar" id="rage-bar">
+              <div class="bar-label">BERSERKER RAGE</div>
+              <div class="bar-track"><div id="rage-fill" class="bar-fill"></div></div>
+              <div id="rage-prompt" class="rage-prompt" aria-live="polite"></div>
+            </div>
           </div>
           <div id="target-panel" class="target-panel hidden">
             <span class="target-diamond">◆</span>
@@ -57,7 +62,7 @@
         </div>
 
         <div id="hint-bar" class="hint-bar">
-          <span>WASD MOVE</span><span>LMB STRIKE</span><span>RMB GUARD</span><span>SPACE DODGE</span><span>E HEAVY</span><span>Q WHIRLWIND</span><span>TAB TARGET</span>
+          <span>WASD MOVE</span><span>LMB STRIKE</span><span>RMB GUARD</span><span>SPACE DODGE</span><span>E HEAVY</span><span>Q WHIRLWIND</span><span>R RAGE</span><span>TAB TARGET</span>
         </div>
 
         <div id="message-banner" class="message-banner hidden">
@@ -179,6 +184,7 @@
             <div class="control-row"><span class="keys">LEFT CLICK</span><span>BLADE COMBO — THREE STRIKES</span></div>
             <div class="control-row"><span class="keys">E</span><span>HEAVY STRIKE — BREAKS GUARD</span></div>
             <div class="control-row"><span class="keys">Q</span><span>WHIRLWIND — HITS EVERYTHING AROUND</span></div>
+            <div class="control-row"><span class="keys">R</span><span>UNLEASH RAGE WHEN THE METER IS FULL</span></div>
             <div class="control-row"><span class="keys">RIGHT CLICK</span><span>HOLD TO GUARD</span></div>
             <div class="control-row"><span class="keys">SHIFT</span><span>SPRINT</span></div>
             <div class="control-row"><span class="keys">SPACE</span><span>DODGE — BRIEF INVULNERABILITY</span></div>

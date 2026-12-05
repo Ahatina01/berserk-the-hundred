@@ -166,13 +166,13 @@ export class Samson implements LockTarget {
 
     if (this.state === 'dead') {
       this.updateDeath(dt, ctx);
-      this.updateChainVisual(ctx);
+      this.updateChainVisual();
       return;
     }
 
     if (!this.active) {
       this.animate(dt, 0, 0);
-      this.updateChainVisual(ctx);
+      this.updateChainVisual();
       return;
     }
 
@@ -221,7 +221,7 @@ export class Samson implements LockTarget {
 
     this.updateGroupTransform();
     this.animate(dt, Math.hypot(this.velocity.x, this.velocity.z), this.state === 'chase' ? 1 : 0);
-    this.updateChainVisual(ctx);
+    this.updateChainVisual();
     this.updateFootsteps(ctx);
   }
 
@@ -459,7 +459,7 @@ export class Samson implements LockTarget {
       this.chainSoundTimer = 1.2;
       ctx.audio.playSfx('chain', this.position, 0.3);
     }
-    this.updateChainVisual(ctx, true);
+    this.updateChainVisual(true);
     void this.scene;
   }
 
@@ -573,7 +573,7 @@ export class Samson implements LockTarget {
     const swing = Math.sin(phase);
     let hipsY = 1.12 + Math.abs(swing) * 0.03 * move;
     let torsoX = 0.02 + move * 0.1;
-    let torsoY = swing * 0.055 * move;
+    let torsoY = swing * 0.11 * move;
     let headX = -torsoX * 0.5;
     let shoulderR = -0.3;
     let shoulderRy = 0;
@@ -583,10 +583,12 @@ export class Samson implements LockTarget {
     let shoulderLy = 0;
     let shoulderLz = -0.32;
     let elbowL = -0.75;
-    let legL = swing * (0.24 + move * 0.2);
-    let legR = -swing * (0.24 + move * 0.2);
+    let legL = -0.12 + swing * 0.47 * move;
+    let legR = 0.1 - swing * 0.47 * move;
     let kneeL = 0.06 + Math.max(0, -swing) * 0.32 * (0.4 + move);
-    let kneeR = 0.06 + Math.max(0, swing) * 0.32 * (0.4 + move);
+    let kneeR = 0.09 + Math.max(0, swing) * 0.39 * move;
+    shoulderR -= swing * 0.13 * move;
+    shoulderL += swing * 0.08 * move;
 
     // Idle menace
     if (chasing === 0 && this.state !== 'attack' && this.state !== 'windup') {
@@ -819,7 +821,6 @@ export class Samson implements LockTarget {
 
   private animateDeath(dt: number): void {
     const rig = this.model.rig;
-    const t = clamp(this.deathTime / 3.2, 0, 1);
     const buckle = clamp((this.deathTime - 0.4) / 1.1, 0, 1);
     const fall = easeOutCubic(clamp((this.deathTime - 1.3) / 2.4, 0, 1));
     rig.hips.position.y = damp(rig.hips.position.y, 1.12 - buckle * 0.55, 5, dt);
@@ -833,14 +834,13 @@ export class Samson implements LockTarget {
     rig.legR.rotation.x = damp(rig.legR.rotation.x, 0.3 * buckle, 4, dt);
     rig.kneeL.rotation.x = damp(rig.kneeL.rotation.x, 0.8 * buckle, 4, dt);
     rig.kneeR.rotation.x = damp(rig.kneeR.rotation.x, 0.5 * buckle, 4, dt);
-    void t;
   }
 
   /* ------------------------------------------------------------------ */
   /* Chain                                                              */
   /* ------------------------------------------------------------------ */
 
-  private updateChainVisual(ctx: BossContext, limp = false): void {
+  private updateChainVisual(limp = false): void {
     this.group.updateMatrixWorld(true);
     this.model.getFlailHandLocal(this.handLocal);
     const attack = this.attackDef;
@@ -959,6 +959,43 @@ export class Samson implements LockTarget {
 
     if (this.ballLocal.y < 0.4) this.ballLocal.y = 0.4;
     this.model.updateChain(this.handLocal, this.ballLocal, sag, this.time);
+  }
+
+  /** Sample the gameplay rig and chain on a separate Animation Lab actor. */
+  previewPose(clip: 'idle' | 'move' | 'attack' | 'stagger' | 'dead', elapsed: number, dt: number): void {
+    this.time = elapsed;
+    this.stateTime = elapsed;
+    this.attackDef = null;
+    this.group.rotation.x = 0;
+    if (clip === 'attack') {
+      const attack = BOSS.attacks[0];
+      this.attackDef = attack;
+      this.effectiveWindup = attack.windup;
+      this.effectiveRecover = attack.recover;
+      if (elapsed < attack.windup) {
+        this.state = 'windup';
+      } else if (elapsed < attack.windup + attack.active) {
+        this.state = 'attack';
+        this.stateTime -= attack.windup;
+      } else {
+        this.state = 'recover';
+        this.stateTime -= attack.windup + attack.active;
+      }
+    } else {
+      this.state = clip === 'move' ? 'chase' : clip === 'idle' ? 'intro' : clip;
+    }
+
+    if (clip === 'dead') {
+      this.deathTime = elapsed;
+      this.group.rotation.x = -easeOutCubic(clamp((elapsed - 1.3) / 2.4, 0, 1)) * Math.PI * 0.48;
+      this.animateDeath(dt);
+    } else {
+      const speed = clip === 'move' ? BOSS.moveSpeed : 0;
+      this.animPhase += dt * (1.4 + speed * 1.1);
+      this.staggerTimer = Math.max(0, 1.25 - elapsed);
+      this.animate(dt, speed, clip === 'move' ? 1 : 0);
+    }
+    this.updateChainVisual();
   }
 
   setVisible(visible: boolean): void {

@@ -7,10 +7,12 @@ import {
   type GutsAnimState,
   type HurtKind,
 } from '../animation/GutsAnimator';
-import { ENEMY_TYPES, PLAYER } from '../config/gameConfig';
+import { BOSS, DIFFICULTIES, ENEMY_TYPES, PLAYER, RAGE, type EnemyTypeId } from '../config/gameConfig';
 import { BladeSweep } from '../combat/BladeSweep';
 import { createEnemyModel } from '../models/EnemyModel';
 import { SamsonModel } from '../models/SamsonModel';
+import { Enemy } from '../entities/Enemy';
+import { Samson } from '../entities/Samson';
 import { clamp, TAU } from '../utils/math';
 
 type ClipKind = 'idle' | 'move' | 'block' | 'attack' | 'dodge' | 'hurt' | 'death' | 'victory';
@@ -23,6 +25,8 @@ interface Clip {
   localX?: number;
   localZ?: number;
   sprint?: boolean;
+  rage?: boolean;
+  rageActivation?: boolean;
   attackKind?: AttackKind;
   comboIndex?: number;
   hurtKind?: HurtKind;
@@ -31,6 +35,11 @@ interface Clip {
 
 const CLIPS: Clip[] = [
   { id: 'idle', label: 'Combat idle', kind: 'idle' },
+  { id: 'rage-start', label: 'Rage — activation', kind: 'idle', rage: true, rageActivation: true },
+  { id: 'rage-idle', label: 'Rage — combat stance', kind: 'idle', rage: true },
+  { id: 'rage-attack', label: 'Rage — horizontal cut', kind: 'attack', rage: true, attackKind: 'normal', comboIndex: 0 },
+  { id: 'rage-heavy', label: 'Rage — heavy cleave', kind: 'attack', rage: true, attackKind: 'heavy' },
+  { id: 'rage-spin', label: 'Rage — whirlwind', kind: 'attack', rage: true, attackKind: 'spin' },
   { id: 'walk', label: 'Walk', kind: 'move', speed: 4.5, localZ: 1 },
   { id: 'run', label: 'Run', kind: 'move', speed: 7.3, localZ: 1 },
   { id: 'sprint', label: 'Sprint', kind: 'move', speed: 9.8, localZ: 1, sprint: true },
@@ -141,6 +150,14 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
   comparison.add(soldier.root, samson.group);
   comparison.visible = false;
   scene.add(comparison);
+  const previewEnemies = new Map(
+    (Object.keys(ENEMY_TYPES) as EnemyTypeId[]).map((id, i) => {
+      const enemy = new Enemy(scene, id, 100 + i, DIFFICULTIES.normal, 0, 0, 0);
+      enemy.group.visible = false;
+      return [id, enemy] as const;
+    }),
+  );
+  const previewBoss = new Samson(scene, DIFFICULTIES.normal);
   const sweep = new BladeSweep();
   const previousBase = new THREE.Vector3();
   const previousTip = new THREE.Vector3();
@@ -259,6 +276,13 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
       <p class="sub">GUTS / GOLDEN AGE RIG</p>
       <label>CLIP</label>
       <select id="clip"></select>
+      <label for="fighter">FIGHTER</label>
+      <select id="fighter">
+        <option value="guts">Guts</option><option value="swordsman">Swordsman</option>
+        <option value="shieldman">Shield bearer</option><option value="spearman">Spearman</option>
+        <option value="heavy">Heavy soldier</option><option value="samson">Samson</option>
+      </select>
+      <select id="fighter-clip" aria-label="Fighter animation" hidden></select>
       <div class="row">
         <button id="play">PAUSE</button>
         <button id="step">STEP +1</button>
@@ -296,6 +320,8 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
     option.textContent = clip.label;
     clipSelect.append(option);
   }
+  const fighterSelect = ui.querySelector<HTMLSelectElement>('#fighter')!;
+  const fighterClip = ui.querySelector<HTMLSelectElement>('#fighter-clip')!;
   const playButton = ui.querySelector<HTMLButtonElement>('#play')!;
   const stepButton = ui.querySelector<HTMLButtonElement>('#step')!;
   const resetButton = ui.querySelector<HTMLButtonElement>('#reset')!;
@@ -346,6 +372,21 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
     clip = CLIPS.find((c) => c.id === clipSelect.value) ?? CLIPS[0];
     resetClip();
   });
+  fighterSelect.addEventListener('change', () => {
+    const hero = fighterSelect.value === 'guts';
+    clipSelect.hidden = !hero;
+    fighterClip.hidden = hero;
+    fighterClip.replaceChildren();
+    const clips = fighterSelect.value === 'samson'
+      ? ['idle', 'move', 'attack', 'stagger', 'dead']
+      : ['idle', 'approach', 'strafe', 'retreat', 'attack', 'block', 'stagger', 'dead'];
+    for (const id of clips) fighterClip.add(new Option(id, id));
+    for (const [id, enemy] of previewEnemies) enemy.group.visible = fighterSelect.value === id;
+    previewBoss.group.visible = fighterSelect.value === 'samson';
+    rig.root.visible = hero;
+    resetClip();
+  });
+  fighterClip.addEventListener('change', resetClip);
   playButton.addEventListener('click', () => {
     paused = !paused;
     playButton.textContent = paused ? 'PLAY' : 'PAUSE';
@@ -474,6 +515,8 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
       attackKind: clip.kind === 'attack' ? clip.attackKind ?? 'normal' : null,
       attackDef,
       attackElapsed,
+      rage: clip.rage,
+      ragePulse: clip.rageActivation ? clamp(1 - (elapsed % 2) / RAGE.activationDuration, 0, 1) : 0,
       comboIndex,
       dodgeTime: clip.kind === 'dodge' ? Math.min(0.4, elapsed) : 0,
       hurtKind: clip.hurtKind ?? 'light',
@@ -497,12 +540,54 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
       dt = stepRequest;
       stepRequest = 0;
     }
+    if (fighterSelect.value !== 'guts') {
+      elapsed += dt;
+      const selection = fighterClip.value;
+      const enemy = previewEnemies.get(fighterSelect.value as EnemyTypeId);
+      if (enemy) {
+        const { type } = enemy;
+        const t = elapsed % (type.windup + type.active + type.recover + 0.3);
+        if (selection !== 'attack') {
+          if (selection === 'idle' || selection === 'approach' || selection === 'strafe' ||
+              selection === 'retreat' || selection === 'block' || selection === 'stagger' || selection === 'dead') {
+            enemy.previewPose(selection, elapsed % 2, dt);
+          }
+        } else if (t < type.windup) {
+          enemy.previewPose('windup', t, dt);
+        } else if (t < type.windup + type.active) {
+          enemy.previewPose('attack', t - type.windup, dt);
+        } else {
+          enemy.previewPose('recover', t - type.windup - type.active, dt);
+        }
+      } else if (selection === 'idle' || selection === 'move' || selection === 'attack' ||
+                 selection === 'stagger' || selection === 'dead') {
+        const sweep = BOSS.attacks[0];
+        const period = selection === 'attack' ? sweep.windup + sweep.active + sweep.recover : 4;
+        previewBoss.previewPose(selection, elapsed % period, dt);
+      }
+      const overlays = [skeletonGroup, gripGroup, trailLine, bladeLine, dummy, comparison];
+      const show = overlays.map(object => object.visible);
+      overlays.forEach(object => { object.visible = false; });
+      const distance = enemy ? cameraDistance : Math.max(cameraDistance, 8.6);
+      const height = enemy ? 1.02 : 1.9;
+      camera.position.set(
+        Math.sin(cameraYaw) * Math.cos(cameraPitch) * distance,
+        height + Math.sin(cameraPitch) * distance,
+        Math.cos(cameraYaw) * Math.cos(cameraPitch) * distance,
+      );
+      camera.lookAt(0, height, 0);
+      renderer.render(scene, camera);
+      overlays.forEach((object, i) => { object.visible = show[i]; });
+      const label = `${fighterSelect.selectedOptions[0].textContent} / ${selection}`;
+      if (stats.textContent !== label) stats.textContent = label;
+      return;
+    }
     const previousElapsed = attackElapsed;
     let newSwing = false;
     if (dt > 0) {
       elapsed += dt;
       if (clip.kind === 'attack') {
-        attackElapsed += dt;
+        attackElapsed += dt * (clip.rage ? RAGE.attackSpeed : 1);
         const def = getAttackDef()!;
         const activeEnd = def.windup + def.active;
         const comboLink = clip.id === 'combo' && comboIndex < 2;
@@ -572,8 +657,8 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
     const attack = input.attackDef;
     if (dt > 0 && !newSwing && attack && previousElapsed < attack.windup + attack.active && attackElapsed >= attack.windup) {
       sweep.set(previousBase, previousTip, base, tip,
-        clamp((attack.windup - previousElapsed) / dt, 0, 1),
-        clamp((attack.windup + attack.active - previousElapsed) / dt, 0, 1),
+        clamp((attack.windup - previousElapsed) / (attackElapsed - previousElapsed), 0, 1),
+        clamp((attack.windup + attack.active - previousElapsed) / (attackElapsed - previousElapsed), 0, 1),
       );
       targets.forEach(({ capsule, ground, height }, i) => {
         if (hits.has(i) || !sweep.intersects(ground, targetRadius, height)) return;

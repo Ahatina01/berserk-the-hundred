@@ -120,6 +120,18 @@ export interface AttackDef {
   multiHit?: number[]; // normalized active-phase moments, for special attacks
 }
 
+export const RAGE = {
+  max: 100,
+  perKill: 5,
+  duration: 15,
+  activationDuration: 0.48,
+  damage: 2.5,
+  attackSpeed: 1.4,
+  moveSpeed: 1.15,
+  attackStamina: 0,
+  knockback: 1.45,
+};
+
 export const PLAYER = {
   maxHealth: 200,
   maxStamina: 100,
@@ -516,14 +528,23 @@ export const EFFECTS = {
   hitstopScale: 1,
 };
 
+// Vite substitutes this manifest when building the single-file distribution.
+declare const __STANDALONE_MEDIA__: Readonly<Record<string, string>>;
+
+function mediaUrl(path: string): string {
+  return typeof __STANDALONE_MEDIA__ === 'undefined'
+    ? path
+    : __STANDALONE_MEDIA__[path] ?? '';
+}
+
 export const ASSETS = {
-  introVideo: 'assets/cutscenes/intro.mp4',
-  endingVideo: 'assets/cutscenes/ending.mp4',
+  introVideo: mediaUrl('assets/cutscenes/intro.mp4'),
+  endingVideo: mediaUrl('assets/cutscenes/ending.mp4'),
   music: {
-    menu: 'assets/audio/menu.mp3',
-    battle: 'assets/audio/battle.mp3',
-    boss: 'assets/audio/boss.mp3',
-    ending: 'assets/audio/ending.mp3',
+    menu: mediaUrl('assets/audio/menu.mp3'),
+    battle: mediaUrl('assets/audio/battle.mp3'),
+    boss: mediaUrl('assets/audio/boss.mp3'),
+    ending: mediaUrl('assets/audio/ending.mp3'),
   },
 };
 

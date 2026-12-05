@@ -19,6 +19,8 @@ export class CutscenePlayer {
   }
 
   async isAvailable(src: string): Promise<boolean> {
+    if (!src) return false;
+    if (src.startsWith('data:video/')) return true;
     try {
       const response = await fetch(src, { method: 'HEAD' });
       if (!response.ok) return false;

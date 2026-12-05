@@ -64,6 +64,10 @@ export class UIManager {
   private readonly fadeEl = document.getElementById('fade') as HTMLElement;
   private readonly letterbox = document.getElementById('letterbox') as HTMLElement;
   private readonly healthFill = document.getElementById('health-fill') as HTMLElement;
+  private readonly rageBar = document.getElementById('rage-bar') as HTMLElement;
+  private readonly rageFill = document.getElementById('rage-fill') as HTMLElement;
+  private readonly ragePrompt = document.getElementById('rage-prompt') as HTMLElement;
+  private lastRage = -1;
   private readonly staminaFill = document.getElementById('stamina-fill') as HTMLElement;
   private readonly healthText = document.getElementById('health-text') as HTMLElement;
   private readonly killCount = document.getElementById('kill-count') as HTMLElement;
@@ -397,6 +401,18 @@ export class UIManager {
       this.lastStamina = staminaPct;
       this.staminaFill.style.width = `${staminaPct}%`;
       this.staminaFill.classList.toggle('exhausted', player.exhausted);
+    }
+
+    const rage = Math.round(player.rageRatio * 100);
+    if (rage !== this.lastRage) {
+      this.lastRage = rage;
+      this.rageFill.style.width = `${rage}%`;
+    }
+    const rageLabel = player.rageActive ? 'RAGE ACTIVE' : player.rageReady ? 'PRESS R — UNLEASH RAGE' : '';
+    if (this.ragePrompt.textContent !== rageLabel) {
+      this.ragePrompt.textContent = rageLabel;
+      this.rageBar.classList.toggle('ready', player.rageReady);
+      this.rageBar.classList.toggle('active', player.rageActive);
     }
 
     const totalKills = state.stats.kills + (state.bossKilled ? 1 : 0);

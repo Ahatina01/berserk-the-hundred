@@ -105,6 +105,17 @@ export class Enemy implements LockTarget {
   private retreatTimer = 0;
   private attackCooldownTimer = 0;
   private animPhase = 0;
+  private poseDt = 0;
+  private strideX = 0;
+  private strideZ = 0;
+  private readonly footPlants = [
+    { target: new THREE.Vector3(), planted: false, initialized: false },
+    { target: new THREE.Vector3(), planted: false, initialized: false },
+  ];
+  private hitSide = 1;
+  private hitStrength = 0;
+  private fallDirection = 1;
+  private fallSide = 0;
   private stepTimer = 0;
   private deathSoundPlayed = false;
   private deathSettled = false;
@@ -125,6 +136,7 @@ export class Enemy implements LockTarget {
     this.type = ENEMY_TYPES[typeId];
     this.difficulty = difficulty;
     this.rng = new RNG(seed * 7919 + 13);
+    this.animPhase = this.rng.range(0, Math.PI * 2);
     this.rig = createEnemyModel(typeId, this.type, seed);
     this.scale = this.rig.scale;
     this.radius = this.type.radius * (this.scale / this.type.scale);
@@ -192,7 +204,6 @@ export class Enemy implements LockTarget {
 
     this.attackCooldown = Math.max(0, this.attackCooldown - dt);
     this.strafeTimer -= dt;
-    this.animPhase += dt * (1.6 + Math.hypot(this.velocity.x, this.velocity.z) * 1.3);
     this.stepTimer -= dt;
 
     if (this.state === 'windup') {
@@ -237,9 +248,28 @@ export class Enemy implements LockTarget {
       this.aiTimer = dist < 14 ? 0.07 : dist < 26 ? 0.13 : 0.22;
     }
 
+    const startX = this.position.x;
+    const startZ = this.position.z;
     this.updateSteering(dt, ctx);
-    this.animate(dt);
-    this.group.position.y = ctx.world.getHeight(this.group.position.x, this.group.position.z);
+    this.group.rotation.y = this.yaw;
+    this.group.position.y = ctx.world.getHeight(this.position.x, this.position.z);
+    const vx = (this.position.x - startX) / dt;
+    const vz = (this.position.z - startZ) / dt;
+    const sine = Math.sin(this.yaw);
+    const cosine = Math.cos(this.yaw);
+    this.strideX = damp(this.strideX, vx * cosine - vz * sine, 14, dt);
+    this.strideZ = damp(this.strideZ, vx * sine + vz * cosine, 14, dt);
+    this.advanceGait(dt);
+
+    // Distant guards only need a pose every few simulation steps.
+    this.poseDt += dt;
+    const distant = distanceSq2D(this.position.x, this.position.z, ctx.player.position.x, ctx.player.position.z) > 24 ** 2;
+    if (!distant || this.poseDt >= 0.05 || this.state === 'windup' || this.state === 'attack') {
+      this.animate(this.poseDt);
+      if (!distant && this.rig.root.visible) this.plantFeet(ctx.world);
+      else this.clearFootPlants();
+      this.poseDt = 0;
+    }
   }
 
   private think(ctx: EnemyContext): void {
@@ -601,6 +631,14 @@ export class Enemy implements LockTarget {
     }
 
     this.health -= damage;
+    const relative = attackerAngle - this.yaw;
+    this.hitSide = Math.sign(Math.sin(relative)) || this.strafeDirection;
+    this.hitStrength = clamp(knockback / 5, 0.25, 1.5);
+    this.fallDirection = Math.cos(relative) >= 0 ? -1 : 1;
+    this.fallSide = this.hitSide * clamp(Math.abs(Math.sin(relative)), 0.12, 0.85);
+    const impulse = knockback / (1 + this.type.knockbackResist * 2.5);
+    this.velocity.x -= Math.sin(attackerAngle) * impulse;
+    this.velocity.z -= Math.cos(attackerAngle) * impulse;
     const ctx = this.currentCtx;
     if (ctx && this.attackHasToken) this.releaseToken(ctx);
     if (this.health <= 0) {
@@ -612,8 +650,6 @@ export class Enemy implements LockTarget {
     this.state = 'stagger';
     this.stateTime = 0;
     this.staggerTimer = staggerDuration;
-    this.velocity.x += (Math.sin(attackerAngle) * knockback) / (1 + this.type.knockbackResist * 2.5);
-    this.velocity.z += (Math.cos(attackerAngle) * knockback) / (1 + this.type.knockbackResist * 2.5);
     this.ringVisible(false);
     this.attackCooldown = Math.max(this.attackCooldown, 0.55);
     return { hit: true, blocked: false, killed: false, damage };
@@ -624,7 +660,6 @@ export class Enemy implements LockTarget {
     this.state = 'dead';
     this.health = 0;
     this.deathTime = 0;
-    this.velocity.set(0, 0, 0);
     this.ringVisible(false);
     this.shadow.visible = false;
     this.hasToken = false;
@@ -639,24 +674,18 @@ export class Enemy implements LockTarget {
       ctx.audio.playSfx('death', this.position, 0.7, 0.8);
     }
     if (!this.deathSettled) {
-      const fall = clamp(this.deathTime / 0.8, 0, 1);
-      const eased = easeOutCubic(fall);
-      this.group.rotation.x = -eased * Math.PI * 0.49;
-      this.group.position.y = ctx.world.getHeight(this.group.position.x, this.group.position.z) + eased * 0.12;
-      if (this.deathTime > 1.1) {
-        this.deathSettled = true;
-        this.rig.hips.position.y = 0.55;
-        this.rig.torso.rotation.x = 1.2;
-        this.rig.head.rotation.x = 0.4;
-        this.rig.shoulderL.rotation.x = 0.8;
-        this.rig.shoulderR.rotation.x = 1.1;
-        this.rig.shoulderL.rotation.z = -0.8;
-        this.rig.shoulderR.rotation.z = 0.8;
-        this.rig.legL.rotation.x = -0.3;
-        this.rig.legR.rotation.x = 0.2;
-        this.rig.kneeL.rotation.x = 0.2;
-        this.rig.kneeR.rotation.x = 0.3;
-      }
+      const buckle = Math.sin(Math.PI * clamp(this.deathTime / 0.64, 0, 1));
+      const fall = clamp((this.deathTime - 0.08) / (0.82 - this.hitStrength * 0.16), 0, 1);
+      const eased = easeInOutCubic(fall);
+      this.group.rotation.x = this.fallDirection * eased * (Math.PI * 0.49 - Math.abs(this.fallSide) * 0.5);
+      this.group.rotation.z = eased * this.fallSide * 1.15;
+      this.group.position.x += this.velocity.x * dt;
+      this.group.position.z += this.velocity.z * dt;
+      this.velocity.multiplyScalar(Math.exp(-7 * dt));
+      ctx.world.resolveMovement(this.position, this.radius);
+      this.group.position.y = ctx.world.getHeight(this.position.x, this.position.z) + eased * 0.14;
+      this.animateCollapse(dt, eased, buckle);
+      if (this.deathTime > 1.1) this.deathSettled = true;
     }
     if (this.deathTime > 18) {
       this.group.position.y -= dt * 0.35;
@@ -668,13 +697,105 @@ export class Enemy implements LockTarget {
   /* Animation                                                          */
   /* ------------------------------------------------------------------ */
 
+  /** Sample the gameplay poses on a separate Animation Lab actor. */
+  previewPose(state: EnemyState, elapsed: number, dt: number): void {
+    this.state = state;
+    this.stateTime = elapsed;
+    this.strideX = state === 'strafe' ? this.type.speed * 0.7 : 0;
+    this.strideZ = state === 'approach' ? this.type.speed : state === 'retreat' ? -this.type.speed * 0.7 : 0;
+    this.staggerTimer = Math.max(0, 0.5 - elapsed);
+    this.hitStrength = 1;
+    this.advanceGait(dt);
+    this.group.rotation.x = state === 'dead' ? -Math.PI * 0.49 * easeInOutCubic(clamp(elapsed / 0.8, 0, 1)) : 0;
+    if (state === 'dead') {
+      this.animateCollapse(dt, clamp(elapsed / 0.8, 0, 1), Math.sin(Math.PI * clamp(elapsed / 0.64, 0, 1)));
+    } else {
+      this.animate(dt);
+    }
+  }
+
+  private advanceGait(dt: number): void {
+    const pace = Math.hypot(this.strideX, this.strideZ);
+    const stride = this.typeId === 'heavy' ? 1.7 : 1.37;
+    this.animPhase += dt * (0.65 + pace * (TAU / stride));
+  }
+
+  private clearFootPlants(): void {
+    for (const foot of this.footPlants) {
+      foot.planted = false;
+      foot.initialized = false;
+    }
+  }
+
+  private plantFeet(world: World): void {
+    const locomotion = this.state === 'approach' || this.state === 'surround' ||
+      this.state === 'strafe' || this.state === 'retreat';
+    const speed = Math.hypot(this.strideX, this.strideZ);
+    if (!locomotion || speed < 0.45) {
+      this.clearFootPlants();
+      return;
+    }
+    const rig = this.rig;
+    const stance = this.typeId === 'heavy' ? 0.59 : 0.52;
+    const reach = Math.min(0.31, speed * 0.10);
+    const yaw = this.yaw;
+    const sine = Math.sin(yaw);
+    const cosine = Math.cos(yaw);
+    for (const side of [-1, 1] as const) {
+      const left = side < 0;
+      const foot = this.footPlants[left ? 0 : 1];
+      const phase = ((this.animPhase / TAU) + (left ? 0 : 0.5)) % 1;
+      const planted = phase < stance;
+      const swing = clamp((phase - stance) / (1 - stance), 0, 1);
+      const lead = reach * (planted ? 1 - 2 * phase / stance : 1);
+      const x = side * 0.14 * this.scale + (this.strideX / speed) * lead;
+      const z = (this.strideZ / speed) * lead;
+      ikTarget.set(this.position.x + x * cosine + z * sine, 0, this.position.z - x * sine + z * cosine);
+      ikTarget.y = world.getHeight(ikTarget.x, ikTarget.z) + 0.07 * this.scale;
+      if (planted) {
+        if (!foot.initialized || !foot.planted) foot.target.copy(ikTarget);
+        foot.initialized = true;
+        ikTarget.copy(foot.target);
+      } else {
+        if (foot.initialized) ikTarget.lerp(foot.target, 1 - easeInOutCubic(swing));
+        ikTarget.y = world.getHeight(ikTarget.x, ikTarget.z) + 0.07 * this.scale + Math.sin(swing * Math.PI) * 0.12;
+      }
+      foot.planted = planted;
+      ikPole.set(sine + side * cosine * 0.12, 0, cosine - side * sine * 0.12);
+      solveTwoBoneIK({
+        upper: left ? rig.legL : rig.legR,
+        lower: left ? rig.kneeL : rig.kneeR,
+        end: left ? rig.ankleL : rig.ankleR,
+        targetWorld: ikTarget,
+        upperLength: 0.44 * this.scale,
+        lowerLength: 0.36 * this.scale,
+        poleDirection: ikPole,
+        weight: 0.94,
+      });
+    }
+  }
+
+  private animateCollapse(dt: number, fall: number, buckle: number): void {
+    const rig = this.rig;
+    rig.hips.position.y = damp(rig.hips.position.y, 0.97 - fall * 0.33 - buckle * 0.12, 15, dt);
+    rig.torso.rotation.x = damp(rig.torso.rotation.x, -this.fallDirection * (buckle * 0.36 + fall * 0.22), 13, dt);
+    rig.torso.rotation.z = damp(rig.torso.rotation.z, -this.fallSide * 0.45, 12, dt);
+    rig.head.rotation.x = damp(rig.head.rotation.x, 0.3 + buckle * 0.2, 10, dt);
+    rig.shoulderL.rotation.z = damp(rig.shoulderL.rotation.z, -0.74 - this.fallSide * 0.3, 10, dt);
+    rig.shoulderR.rotation.z = damp(rig.shoulderR.rotation.z, 0.71 - this.fallSide * 0.25, 10, dt);
+    rig.legL.rotation.x = damp(rig.legL.rotation.x, -0.21 - buckle * 0.34 + this.fallSide * 0.26, 13, dt);
+    rig.legR.rotation.x = damp(rig.legR.rotation.x, 0.17 + buckle * 0.28 + this.fallSide * 0.24, 13, dt);
+    rig.kneeL.rotation.x = damp(rig.kneeL.rotation.x, 0.27 + buckle * 0.46, 12, dt);
+    rig.kneeR.rotation.x = damp(rig.kneeR.rotation.x, 0.42 + buckle * 0.19, 12, dt);
+  }
+
   private animate(dt: number): void {
     const rig = this.rig;
-    const speed = Math.hypot(this.velocity.x, this.velocity.z);
+    const speed = Math.hypot(this.strideX, this.strideZ);
     const move = clamp(speed / this.type.speed, 0, 1.2);
     const phase = this.animPhase;
-    const legacy = this.state === 'windup' || this.state === 'attack' || this.state === 'recover';
-    const lambda = legacy ? 22 : 12;
+    const striking = this.state === 'windup' || this.state === 'attack' || this.state === 'recover';
+    const lambda = striking ? 22 : 12;
 
     let shoulderR = IDLE_SWORD.shoulderR[0];
     let shoulderRy = IDLE_SWORD.shoulderR[1];
@@ -686,6 +807,8 @@ export class Enemy implements LockTarget {
     let elbowL = IDLE_SWORD.elbowL[0];
     let torsoX = 0.03;
     let torsoY = 0;
+    let torsoRoll = 0;
+    let legSpread = 0;
     let headX = 0;
     let hipsY = 0.97;
     let legL = 0;
@@ -723,9 +846,13 @@ export class Enemy implements LockTarget {
       headX = -0.02;
     } else if (this.state === 'approach' || this.state === 'surround' || this.state === 'strafe' || this.state === 'retreat') {
       const swing = Math.sin(phase);
-      const amp = 0.32 + move * 0.25;
-      legL = swing * amp;
-      legR = -swing * amp;
+      const amp = Math.min(1, speed) * (0.26 + move * 0.22);
+      const forward = this.strideZ / Math.max(0.1, speed);
+      const lateral = this.strideX / Math.max(0.1, speed);
+      legL = swing * amp * forward;
+      legR = -swing * amp * forward;
+      legSpread = swing * lateral * amp * 0.66;
+      torsoRoll = -lateral * 0.10 + swing * 0.04 * move;
       kneeL = 0.06 + Math.max(0, -swing) * amp * 1.4;
       kneeR = 0.06 + Math.max(0, swing) * amp * 1.4;
       shoulderL += swing * amp * 0.7;
@@ -733,7 +860,7 @@ export class Enemy implements LockTarget {
       elbowR -= move * 0.18;
       torsoX += move * 0.1;
       torsoY = swing * 0.05;
-      hipsY += Math.abs(swing) * 0.025 * move;
+      hipsY += (Math.abs(swing) * 0.022 - 0.062) * Math.min(1, speed);
       if (this.typeId === 'spearman') {
         elbowR = -0.5 - move * 0.2;
         shoulderR = -0.4;
@@ -823,8 +950,10 @@ export class Enemy implements LockTarget {
       elbowR -= 0.1;
     } else if (this.state === 'stagger') {
       const t = 1 - clamp(this.staggerTimer / 0.5, 0, 1);
-      torsoX = -0.3 * (1 - t * 0.5);
-      torsoY = -0.2;
+      const recoil = (1 - easeOutCubic(t)) * this.hitStrength;
+      torsoX = this.fallDirection * recoil * 0.32;
+      torsoY = -this.hitSide * recoil * 0.28;
+      torsoRoll = this.hitSide * recoil * 0.32;
       headX = 0.3;
       shoulderL = -0.35;
       shoulderR = -0.5;
@@ -845,6 +974,19 @@ export class Enemy implements LockTarget {
       legR = 0.15;
     }
 
+    if (this.typeId === 'shieldman' && striking) {
+      const windup = this.state === 'windup' ? easeInOutCubic(clamp(this.stateTime / this.type.windup, 0, 1)) : 1;
+      const follow = this.state === 'attack' ? easeOutCubic(clamp(this.stateTime / this.type.active, 0, 1))
+        : this.state === 'recover' ? 1 - easeInOutCubic(clamp(this.stateTime / this.type.recover, 0, 1)) : 0;
+      shoulderL = -0.62 - windup * 0.34 + follow * 0.27;
+      shoulderLz = -0.45 + follow * 0.13;
+      elbowL = -1.02 - windup * 0.29;
+      shoulderRz -= windup * 0.22;
+      torsoRoll += -0.1 * windup + 0.15 * follow;
+      legL -= 0.12 * windup;
+      kneeL += 0.14 * follow;
+    }
+
     const apply = (object: THREE.Object3D, x: number, y: number, z: number, lambdaOverride = lambda): void => {
       object.rotation.x = damp(object.rotation.x, x, lambdaOverride, dt);
       object.rotation.y = damp(object.rotation.y, y, lambdaOverride, dt);
@@ -852,14 +994,14 @@ export class Enemy implements LockTarget {
     };
 
     rig.hips.position.y = damp(rig.hips.position.y, hipsY, lambda, dt);
-    apply(rig.torso, torsoX, torsoY, 0);
+    apply(rig.torso, torsoX, torsoY, torsoRoll);
     apply(rig.head, headX, -torsoY * 0.5, 0);
     apply(rig.shoulderL, shoulderL, shoulderLy, shoulderLz);
     apply(rig.elbowL, elbowL, 0, 0);
     apply(rig.shoulderR, shoulderR, shoulderRy, shoulderRz);
     apply(rig.elbowR, elbowR, 0, 0);
-    apply(rig.legL, legL, 0, 0);
-    apply(rig.legR, legR, 0, 0);
+    apply(rig.legL, legL, 0, -0.055 + legSpread);
+    apply(rig.legR, legR, 0, 0.055 - legSpread);
     apply(rig.kneeL, kneeL, 0, 0);
     apply(rig.kneeR, kneeR, 0, 0);
     apply(rig.weapon, weaponX, weaponY, weaponZ);

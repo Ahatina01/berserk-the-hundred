@@ -25,6 +25,8 @@ export interface EnemyRig {
   legR: THREE.Group;
   kneeL: THREE.Group;
   kneeR: THREE.Group;
+  ankleL: THREE.Object3D;
+  ankleR: THREE.Object3D;
   weapon: THREE.Group;
   weaponFist: THREE.Object3D;
   weaponTip: THREE.Object3D;
@@ -475,6 +477,13 @@ export function createEnemyModel(type: EnemyTypeId, def: EnemyTypeDef, seed: num
   legR.add(kneeR);
   attachMesh(kneeR, g.shinR);
 
+  const ankleL = new THREE.Object3D();
+  const ankleR = new THREE.Object3D();
+  ankleL.position.y = -0.36;
+  ankleR.position.y = -0.36;
+  kneeL.add(ankleL);
+  kneeR.add(ankleR);
+
   const weapon = new THREE.Group();
   weapon.scale.setScalar(template.weaponScale);
   elbowR.add(weapon);
@@ -516,6 +525,8 @@ export function createEnemyModel(type: EnemyTypeId, def: EnemyTypeDef, seed: num
     legR,
     kneeL,
     kneeR,
+    ankleL,
+    ankleR,
     weapon,
     weaponFist,
     weaponTip,

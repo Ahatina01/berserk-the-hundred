@@ -24,6 +24,16 @@ npm run preview
 
 The build produces a static site in `dist/`. Node 20+ is recommended.
 
+### Single-file offline build
+
+Run `npm run build:standalone` to regenerate `BERSERK.html` in the repository
+root. Open that file directly in Chrome, Edge, or Firefox. To open Animation
+Lab, append `?debug=animation` to the file URL.
+
+The build embeds the game code, styles and any supplied media in
+`public/assets/`. The optional files use the same paths as the regular build.
+Without those files, the game skips cutscenes and uses procedural music.
+
 ## What is in the game
 
 - A single continuous night battle against exactly **99 soldiers** in a dark

@@ -12,6 +12,7 @@ export type SoundName =
   | 'dodge'
   | 'death'
   | 'bossRoar'
+  | 'rage'
   | 'quake'
   | 'chain'
   | 'ui'
@@ -52,9 +53,9 @@ export class AudioManager {
     return this.currentTrack;
   }
 
-  async init(): Promise<void> {
+  init(): void {
     if (this.initialized) {
-      if (this.ctx?.state === 'suspended') await this.ctx.resume().catch(() => undefined);
+      this.resumeContext();
       return;
     }
     const AudioCtor =
@@ -75,11 +76,20 @@ export class AudioManager {
       this.sfxGain.connect(this.master);
       this.noiseBuffer = this.createNoiseBuffer(ctx);
       this.initialized = true;
-      await ctx.resume().catch(() => undefined);
-      this.startAmbience();
+      this.resumeContext();
     } catch {
       this.initialized = false;
     }
+  }
+
+  private resumeContext(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    // A browser can leave resume pending when no audio output is available.
+    // Keep game startup independent of the audio device.
+    void ctx.resume().then(() => {
+      if (this.ctx === ctx && !this.ambientGain) this.startAmbience();
+    }).catch(() => undefined);
   }
 
   setVolumes(music: number, sfx: number): void {
@@ -219,12 +229,14 @@ export class AudioManager {
     if (existing) return existing;
     const url = ASSETS.music[track as keyof typeof ASSETS.music];
     if (!url) return null;
-    try {
-      const response = await fetch(url, { method: 'HEAD' });
-      const type = response.headers.get('content-type') ?? '';
-      if (!response.ok || (!type.startsWith('audio') && !type.includes('mpeg') && !type.includes('ogg'))) return null;
-    } catch {
-      return null;
+    if (!url.startsWith('data:audio/')) {
+      try {
+        const response = await fetch(url, { method: 'HEAD' });
+        const type = response.headers.get('content-type') ?? '';
+        if (!response.ok || (!type.startsWith('audio') && !type.includes('mpeg') && !type.includes('ogg'))) return null;
+      } catch {
+        return null;
+      }
     }
     const audio = new Audio();
     audio.src = url;
@@ -314,14 +326,14 @@ export class AudioManager {
     if (cfg.drum > 0) {
       const beat = cfg.drum;
       const interval = window.setInterval(() => {
-        if (!this.ctx || this.currentTrack !== track) return;
+        if (this.ctx?.state !== 'running' || this.currentTrack !== track) return;
         this.playMusicDrum(track === 'boss' ? 0.24 : 0.18, track === 'boss' ? 44 : 52);
         if (Math.random() < 0.22) this.playMetalTick(0.05);
       }, beat * 1000);
       this.proceduralIntervals.push(interval);
     } else if (track === 'menu' || track === 'ending') {
       const interval = window.setInterval(() => {
-        if (!this.ctx || this.currentTrack !== track) return;
+        if (this.ctx?.state !== 'running' || this.currentTrack !== track) return;
         this.playDistantBell(track === 'ending' ? 0.028 : 0.02);
       }, (track === 'ending' ? 5.5 : 8) * 1000);
       this.proceduralIntervals.push(interval);
@@ -430,6 +442,10 @@ export class AudioManager {
         break;
       case 'death':
         this.sfxDeath(finalVolume, pan);
+        break;
+      case 'rage':
+        this.sfxBossRoar(finalVolume, pan, 1.5);
+        this.sfxQuake(finalVolume * 0.32, pan);
         break;
       case 'bossRoar':
         this.sfxBossRoar(finalVolume, pan);
@@ -579,7 +595,7 @@ export class AudioManager {
     this.sfxNoiseBurst(volume * 0.2, pan, 700, 0.32, 'bandpass');
   }
 
-  private sfxBossRoar(volume: number, pan: number): void {
+  private sfxBossRoar(volume: number, pan: number, pitch = 1): void {
     if (!this.ctx) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
@@ -589,10 +605,10 @@ export class AudioManager {
     const gain = ctx.createGain();
     osc.type = 'sawtooth';
     osc2.type = 'square';
-    osc.frequency.setValueAtTime(74, now);
-    osc.frequency.exponentialRampToValueAtTime(42, now + 1.2);
-    osc2.frequency.setValueAtTime(55, now);
-    osc2.frequency.exponentialRampToValueAtTime(33, now + 1.3);
+    osc.frequency.setValueAtTime(74 * pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(42 * pitch, now + 1.2);
+    osc2.frequency.setValueAtTime(55 * pitch, now);
+    osc2.frequency.exponentialRampToValueAtTime(33 * pitch, now + 1.3);
     filter.type = 'lowpass';
     filter.frequency.value = 360;
     gain.gain.setValueAtTime(0, now);

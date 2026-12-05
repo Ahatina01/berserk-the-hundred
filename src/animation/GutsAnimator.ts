@@ -19,6 +19,8 @@ export interface GutsAnimationInput {
   attackKind: AttackKind | null;
   attackDef: AttackDef | null;
   attackElapsed: number;
+  rage?: boolean;
+  ragePulse?: number;
   comboIndex: number;
   dodgeTime: number;
   hurtKind: HurtKind;
@@ -341,8 +343,10 @@ export class GutsAnimator {
       this.buildCombatIdle(input);
     }
 
+    if (input.rage) this.applyRagePose(input);
+
     const attacking = input.state === 'attack';
-    const lambda = attacking ? 30 : input.state === 'block' ? 17 : 12;
+    const lambda = attacking ? (input.rage ? 38 : 30) : input.state === 'block' ? 17 : 12;
     this.applyPose(lambda, dt);
 
     // Plant the feet for locomotion and guard. Attacks keep their authored
@@ -414,6 +418,30 @@ export class GutsAnimator {
     p.weaponDir[2] = 0.18;
     p.weaponRoll = 0.16;
     p.gripTarget = 1;
+  }
+
+  private applyRagePose(input: GutsAnimationInput): void {
+    const p = this.pose;
+    const pulse = Math.sin((input.ragePulse ?? 0) * Math.PI);
+    p.cape[0] += pulse * 0.22;
+    if (input.state === 'attack') {
+      // The torso drives the socket and the solved hands through the same arc
+      // measured by collision, including this extra forward weight transfer.
+      p.hipZ += 0.035;
+      p.chest[0] += 0.06;
+      return;
+    }
+    if (input.state === 'idle' || input.state === 'move') {
+      p.hipY -= 0.05 + pulse * 0.06;
+      p.hips[0] += 0.08;
+      p.chest[0] += 0.12 - pulse * 0.36;
+      p.head[0] -= 0.12 + pulse * 0.24;
+      p.weaponPos[2] += 0.045 - pulse * 0.08;
+      p.weaponDir[1] += pulse * 0.46;
+      p.weaponDir[0] += pulse * 0.16;
+      p.pauldronL[0] -= pulse * 0.15;
+      p.pauldronR[0] -= pulse * 0.15;
+    }
   }
 
   private buildCombatIdle(input: GutsAnimationInput): void {

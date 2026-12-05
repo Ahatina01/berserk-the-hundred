@@ -7,6 +7,7 @@ export type GameAction =
   | 'dodge'
   | 'heavy'
   | 'spin'
+  | 'rage'
   | 'target'
   | 'pause'
   | 'attack'
@@ -26,6 +27,7 @@ const KEY_MAP: Record<string, GameAction> = {
   Space: 'dodge',
   KeyE: 'heavy',
   KeyQ: 'spin',
+  KeyR: 'rage',
   Tab: 'target',
   Escape: 'pause',
 };

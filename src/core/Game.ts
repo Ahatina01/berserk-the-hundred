@@ -151,9 +151,8 @@ export class Game {
     this.ui.hideBootCover();
     this.ui.showMainMenu();
     this.state = 'menu';
-    void this.audio.init().then(() => {
-      this.audio.playMusic('menu');
-    });
+    this.audio.init();
+    this.audio.playMusic('menu');
     this.canvas.focus();
   };
 
@@ -196,7 +195,7 @@ export class Game {
     this.state = 'starting';
     this.ui.hideScreens();
     this.ui.showLoading(true);
-    await this.audio.init();
+    this.audio.init();
     if (this.introAvailability === null) {
       this.introAvailability = await this.cutscene.isAvailable(ASSETS.introVideo);
     }
@@ -442,6 +441,7 @@ export class Game {
 
   private handleEnemyKilled = (enemy: EnemyLike): void => {
     this.stats.kills = Math.min(99, this.stats.kills + 1);
+    this.player?.creditRageKill();
     if (this.lockedTarget === (enemy as unknown as LockTarget)) this.lockedTarget = null;
     if (this.stats.kills >= 99 && !this.pendingBoss && !this.bossSpawned) {
       this.pendingBoss = true;
@@ -533,7 +533,7 @@ export class Game {
     const focus = this.player ? this.player.position : this.camera.camera.position;
     this.world.update(dt, this.elapsed, focus);
     this.updateHud();
-    this.renderer.render(this.scene, this.camera.camera, this.elapsed);
+    this.renderer.render(this.scene, this.camera.camera, this.elapsed, this.player?.rageActive ?? false, this.player?.ragePulse ?? 0);
   };
 
   private fixedUpdate(dt: number): void {

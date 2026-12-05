@@ -145,18 +145,18 @@ function tuneRing(ring: LoftRing): LoftRing {
 
 function createHeadSolid(): THREE.BufferGeometry {
   const rings = [
-    { y: -0.07, width: 0.052, depth: 0.07, z: 0.06 },
-    { y: -0.052, width: 0.095, depth: 0.1, z: 0.055 },
-    { y: -0.02, width: 0.13, depth: 0.13, z: 0.05 },
-    { y: 0.015, width: 0.158, depth: 0.155, z: 0.045 },
-    { y: 0.055, width: 0.174, depth: 0.175, z: 0.045 },
-    { y: 0.1, width: 0.186, depth: 0.19, z: 0.04 },
-    { y: 0.145, width: 0.18, depth: 0.192, z: 0.035 },
-    { y: 0.19, width: 0.154, depth: 0.18, z: 0.03 },
-    { y: 0.225, width: 0.11, depth: 0.13, z: 0.025 },
-    { y: 0.245, width: 0.05, depth: 0.065, z: 0.02 },
+    { y: -0.07, width: 0.073, depth: 0.091, center: 0.056, flatness: 0.66 },
+    { y: -0.048, width: 0.118, depth: 0.118, center: 0.052, flatness: 0.62 },
+    { y: -0.016, width: 0.164, depth: 0.143, center: 0.04, flatness: 0.63 },
+    { y: 0.032, width: 0.169, depth: 0.159, center: 0.043, flatness: 0.74 },
+    { y: 0.074, width: 0.191, depth: 0.183, center: 0.035, flatness: 0.72 },
+    { y: 0.102, width: 0.18, depth: 0.178, center: 0.034, flatness: 0.84 },
+    { y: 0.137, width: 0.188, depth: 0.197, center: 0.031, flatness: 0.73 },
+    { y: 0.185, width: 0.175, depth: 0.193, center: 0.021, flatness: 0.8 },
+    { y: 0.225, width: 0.135, depth: 0.157, center: 0.014, flatness: 0.94 },
+    { y: 0.248, width: 0.062, depth: 0.089, center: 0.007, flatness: 1 },
   ];
-  const segments = 16;
+  const segments = 20;
   const positions: number[] = [];
   const colors: number[] = [];
   const uvs: number[] = [];
@@ -165,12 +165,16 @@ function createHeadSolid(): THREE.BufferGeometry {
     const ring = rings[r];
     for (let s = 0; s < segments; s++) {
       const a = (s / segments) * Math.PI * 2;
-      const x = Math.sin(a) * ring.width * 0.5;
-      const z = Math.cos(a) * ring.depth * 0.5 + ring.z;
+      const side = Math.sin(a);
+      const forward = Math.cos(a);
+      const x = Math.sign(side) * Math.abs(side) ** ring.flatness * ring.width * 0.5;
+      const z = Math.sign(forward) * Math.abs(forward) ** ring.flatness * ring.depth * 0.5 + ring.center;
       positions.push(x, ring.y, z);
-      const back = z < -0.035;
-      const u = back ? 0.02 : THREE.MathUtils.clamp(0.5 + x / 0.42, 0.055, 0.945);
-      const v = THREE.MathUtils.clamp((ring.y + 0.09) / 0.335, 0.015, 0.985);
+      const front = Math.max(0, forward);
+      const faceU = 0.5 + x / 0.28;
+      const sideU = side < 0 ? 0.06 : 0.94;
+      const u = THREE.MathUtils.lerp(sideU, faceU, Math.min(1, front * 2.4));
+      const v = THREE.MathUtils.clamp((ring.y + 0.09) / 0.338, 0.015, 0.985);
       uvs.push(u, v);
       colors.push(1, 1, 1);
     }
@@ -182,18 +186,18 @@ function createHeadSolid(): THREE.BufferGeometry {
       const b = r * segments + next;
       const c = (r + 1) * segments + s;
       const d = (r + 1) * segments + next;
-      indices.push(a, c, b, b, c, d);
+      indices.push(a, b, c, b, d, c);
     }
   }
   // Caps.
   const bottom = positions.length / 3;
-  positions.push(0, rings[0].y, rings[0].z ?? 0);
+  positions.push(0, rings[0].y, rings[0].center);
   colors.push(1, 1, 1);
   uvs.push(0.5, 0.02);
   for (let s = 0; s < segments; s++) indices.push(bottom, (s + 1) % segments, s);
   const topBase = (rings.length - 1) * segments;
   const top = positions.length / 3;
-  positions.push(0, rings[rings.length - 1].y, rings[rings.length - 1].z ?? 0);
+  positions.push(0, rings[rings.length - 1].y, rings[rings.length - 1].center);
   colors.push(1, 1, 1);
   uvs.push(0.5, 0.98);
   for (let s = 0; s < segments; s++) indices.push(top, topBase + s, topBase + ((s + 1) % segments));
@@ -411,7 +415,7 @@ export function createGutsModel(): GutsRig {
   root.position.y = 0.05;
 
   const hips = new THREE.Group();
-  hips.position.set(0, 1.06, 0);
+  hips.position.set(0, 1.115, 0);
   root.add(hips);
 
   // ------------------------------------------------------------------
@@ -716,75 +720,38 @@ export function createGutsModel(): GutsRig {
     nostril.position.set(side * 0.022, 0.057, 0.15);
     head.add(nostril);
   }
-  // Hair: a shaped cap plus directional ribbon locks.
+  // The crown and sides share one silhouette. Broad tapered ridges sit
+  // inside the crown volume before fanning out into a short swept fringe.
   const hairParts: THREE.BufferGeometry[] = [];
-  const cap = createDome(0.196, 0.14, 0.208, 14, 5, C.hair, 0.2);
-  cap.translate(0, 0.158, 0.008);
+  const cap = createDome(0.224, 0.13, 0.242, 16, 5, C.hair, 0.18);
+  cap.translate(0, 0.155, 0.002);
   hairParts.push(cap);
-  const center = new THREE.Vector3(0, 0.13, 0.0);
-  const lock = (
-    pts: Array<[number, number, number]>,
-    widths: number[],
-    color = C.hair,
-  ): void => {
-    hairParts.push(
-      createHairLock(
-        pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
-        widths,
-        0.017,
-        color,
-        center,
-        0.18,
-      ),
-    );
-  };
-  // Fringe: short, sharp locks swept across the forehead. They stop above the
-  // brows so the eyes and scar stay readable at gameplay distance.
-  lock([[-0.065, 0.205, 0.115], [-0.085, 0.182, 0.14], [-0.1, 0.162, 0.148], [-0.115, 0.146, 0.142]], [0.05, 0.044, 0.028, 0.006]);
-  lock([[-0.02, 0.222, 0.12], [-0.04, 0.198, 0.15], [-0.052, 0.172, 0.157], [-0.06, 0.152, 0.15]], [0.046, 0.04, 0.026, 0.005]);
-  lock([[0.03, 0.226, 0.12], [0.015, 0.205, 0.153], [0.002, 0.185, 0.16], [-0.006, 0.167, 0.152]], [0.042, 0.036, 0.022, 0.005]);
-  lock([[0.075, 0.212, 0.112], [0.065, 0.194, 0.145], [0.052, 0.175, 0.153], [0.042, 0.158, 0.145]], [0.045, 0.038, 0.024, 0.005]);
-  lock([[0.105, 0.19, 0.085], [0.108, 0.16, 0.115], [0.105, 0.125, 0.12], [0.092, 0.092, 0.11]], [0.04, 0.036, 0.024, 0.005]);
-  // Sideburns and temple locks.
-  lock([[-0.09, 0.175, 0.06], [-0.102, 0.135, 0.065], [-0.104, 0.085, 0.06], [-0.096, 0.045, 0.055]], [0.03, 0.027, 0.019, 0.004]);
-  lock([[0.09, 0.175, 0.06], [0.102, 0.135, 0.065], [0.104, 0.085, 0.06], [0.096, 0.045, 0.055]], [0.03, 0.027, 0.019, 0.004]);
-  // Crown spikes, swept up and back.
-  const crownLocks: Array<[number, number, number, number, number, number]> = [
-    [-0.08, 0.235, 0.02, -0.12, 0.3, -0.05],
-    [-0.05, 0.255, 0.005, -0.08, 0.325, -0.07],
-    [-0.015, 0.265, -0.01, -0.02, 0.335, -0.1],
-    [0.03, 0.262, -0.015, 0.045, 0.33, -0.1],
-    [0.07, 0.245, -0.02, 0.1, 0.31, -0.08],
-    [0.105, 0.22, -0.02, 0.14, 0.285, -0.07],
-    [-0.115, 0.205, -0.025, -0.155, 0.265, -0.08],
+  const nape = createDome(0.204, 0.118, 0.095, 12, 4, C.hair, 0.11);
+  nape.rotateX(-Math.PI / 2);
+  nape.translate(0, 0.15, -0.061);
+  hairParts.push(nape);
+  const center = new THREE.Vector3(0, 0.14, 0);
+  const crown = [
+    [[-0.085, 0.18, 0.085], [-0.093, 0.232, 0.087], [-0.121, 0.249, 0.064]],
+    [[-0.06, 0.21, 0.107], [-0.067, 0.27, 0.061], [-0.094, 0.293, -0.008]],
+    [[-0.02, 0.22, 0.114], [-0.018, 0.287, 0.07], [-0.032, 0.321, -0.03]],
+    [[0.027, 0.211, 0.107], [0.042, 0.283, 0.048], [0.058, 0.309, -0.054]],
+    [[0.066, 0.188, 0.096], [0.084, 0.251, 0.028], [0.11, 0.284, -0.058]],
+    [[0.093, 0.164, 0.062], [0.111, 0.211, 0.007], [0.126, 0.23, -0.055]],
+    [[-0.036, 0.222, 0.107], [-0.054, 0.179, 0.124], [-0.08, 0.152, 0.113]],
+    [[0.018, 0.221, 0.111], [0.004, 0.188, 0.127], [-0.018, 0.169, 0.126]],
+    [[0.092, 0.195, 0.054], [0.106, 0.122, 0.055], [0.098, 0.08, 0.044]],
+    [[-0.092, 0.195, 0.052], [-0.106, 0.124, 0.053], [-0.098, 0.091, 0.046]],
   ];
-  for (const [bx, by, bz, tx, ty, tz] of crownLocks) {
-    const mx = (bx + tx) * 0.5 + (bx < 0 ? -0.01 : 0.01);
-    const my = (by + ty) * 0.5;
-    const mz = (bz + tz) * 0.5;
-    lock(
-      [
-        [bx, by, bz],
-        [mx, my, mz],
-        [tx, ty, tz],
-        [tx * 1.08, ty + (ty - my) * 0.35, tz - 0.01],
-      ],
-      [0.052, 0.042, 0.024, 0.004],
-    );
-  }
-  // Back locks covering the nape.
-  for (let i = 0; i < 5; i++) {
-    const x = -0.1 + i * 0.05;
-    lock(
-      [
-        [x, 0.185, -0.125],
-        [x * 1.08, 0.13, -0.165],
-        [x * 1.14, 0.075, -0.175],
-        [x * 1.18, 0.025, -0.16],
-      ],
-      [0.044, 0.037, 0.024, 0.004],
-      i % 2 === 0 ? C.hair : 0x24201c,
-    );
+  for (const [i, ridge] of crown.entries()) {
+    hairParts.push(createHairLock(
+      ridge.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
+      [0.063, 0.046, 0.006],
+      0.023,
+      i % 3 === 0 ? 0x211d1a : C.hair,
+      center,
+      0.17,
+    ));
   }
   const hairMesh = attach(head, hairParts, materials.hair);
   if (hairMesh) hairMesh.name = 'Hair';
@@ -962,8 +929,8 @@ export function createGutsModel(): GutsRig {
   // ------------------------------------------------------------------
   // Legs
   // ------------------------------------------------------------------
-  const legUpperLength = 0.49;
-  const legLowerLength = 0.39;
+  const legUpperLength = 0.52;
+  const legLowerLength = 0.415;
 
   function buildLeg(side: -1 | 1): {
     thigh: THREE.Group;

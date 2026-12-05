@@ -24,7 +24,7 @@ export interface LockTarget {
   ): DamageResult;
 }
 
-export type PlayerHurtOutcome = 'dodged' | 'blocked' | 'guardBreak' | 'hit' | 'dead';
+export type PlayerHurtOutcome = 'invulnerable' | 'dodged' | 'blocked' | 'guardBreak' | 'hit' | 'dead';
 
 export interface PlayerHurtResult {
   outcome: PlayerHurtOutcome;

@@ -34,176 +34,52 @@ function noise(ctx: CanvasRenderingContext2D, size: number, count: number, color
   ctx.restore();
 }
 
-/**
- * Face/head atlas. The central band is a front-projected anime face; the left
- * edge is plain skin used by the back of the skull under the hair. This keeps
- * the head a single textured mesh instead of a flat mask plastered on a box.
- */
+/** Painted face planes projected onto the front of the head mesh. */
 export function createFaceTexture(): THREE.CanvasTexture {
   const { canvas, ctx } = makeCanvas(256);
-  const gradient = ctx.createLinearGradient(0, 0, 0, 256);
-  gradient.addColorStop(0, '#c69773');
-  gradient.addColorStop(0.35, '#b98563');
-  gradient.addColorStop(0.72, '#ab7454');
-  gradient.addColorStop(1, '#8b5b43');
-  ctx.fillStyle = gradient;
+  const skin = ctx.createLinearGradient(0, 36, 0, 250);
+  skin.addColorStop(0, '#bd8d6d');
+  skin.addColorStop(0.54, '#b78666');
+  skin.addColorStop(1, '#835744');
+  ctx.fillStyle = skin;
   ctx.fillRect(0, 0, 256, 256);
 
-  // Plain skin column for the rear of the skull.
-  ctx.fillStyle = '#ad7858';
-  ctx.fillRect(0, 0, 34, 256);
-  ctx.fillStyle = 'rgba(70,40,27,0.28)';
-  ctx.fillRect(0, 0, 5, 256);
-  ctx.fillRect(27, 0, 7, 256);
-
-  // Temple / cheek shading keeps the face from reading as a decal.
-  const sideShade = ctx.createLinearGradient(34, 0, 256, 0);
-  sideShade.addColorStop(0, 'rgba(74,42,30,0.35)');
-  sideShade.addColorStop(0.2, 'rgba(74,42,30,0.04)');
-  sideShade.addColorStop(0.8, 'rgba(74,42,30,0.04)');
-  sideShade.addColorStop(1, 'rgba(74,42,30,0.4)');
-  ctx.fillStyle = sideShade;
-  ctx.fillRect(34, 0, 222, 256);
-
-  // Forehead highlight and hairline.
-  ctx.fillStyle = 'rgba(226,178,139,0.18)';
-  ctx.fillRect(74, 30, 110, 20);
-  ctx.fillStyle = '#171310';
-  ctx.beginPath();
-  ctx.moveTo(34, 0);
-  ctx.lineTo(256, 0);
-  ctx.lineTo(256, 32);
-  ctx.lineTo(236, 26);
-  ctx.lineTo(220, 46);
-  ctx.lineTo(202, 30);
-  ctx.lineTo(184, 48);
-  ctx.lineTo(164, 32);
-  ctx.lineTo(146, 44);
-  ctx.lineTo(126, 28);
-  ctx.lineTo(108, 45);
-  ctx.lineTo(88, 30);
-  ctx.lineTo(70, 49);
-  ctx.lineTo(52, 30);
-  ctx.lineTo(34, 44);
-  ctx.closePath();
-  ctx.fill();
-
-  // Heavy scowling brows: outer ends high, inner ends driven down over the
-  // nose. This is the single most important expression cue on the face.
-  ctx.fillStyle = '#1b1512';
-  ctx.beginPath();
-  ctx.moveTo(56, 86);
-  ctx.lineTo(110, 100);
-  ctx.lineTo(112, 110);
-  ctx.lineTo(58, 96);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(200, 86);
-  ctx.lineTo(146, 100);
-  ctx.lineTo(144, 110);
-  ctx.lineTo(198, 96);
-  ctx.closePath();
-  ctx.fill();
-
-  // Eyes: narrow, angular, with a hard upper lid and dark iris.
-  for (const side of [-1, 1] as const) {
-    const cx = 128 + side * 42;
-    const left = cx - 24;
-    ctx.fillStyle = 'rgba(72,42,30,0.55)';
+  const plane = (color: string, points: number[][]): void => {
+    ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.moveTo(left - 3, 112);
-    ctx.lineTo(left + 48, 106);
-    ctx.lineTo(left + 47, 124);
-    ctx.lineTo(left + 2, 126);
+    for (const [i, [x, y]] of points.entries()) {
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#e2ccad';
-    ctx.beginPath();
-    ctx.moveTo(left + 1, 111);
-    ctx.lineTo(left + 46, 107);
-    ctx.lineTo(left + 44, 121);
-    ctx.lineTo(left + 4, 123);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#171310';
-    ctx.beginPath();
-    ctx.moveTo(left + 15, 110);
-    ctx.lineTo(left + 36, 108);
-    ctx.lineTo(left + 35, 122);
-    ctx.lineTo(left + 16, 123);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#6b4029';
-    ctx.fillRect(left + 22, 110, 11, 12);
-    ctx.fillStyle = '#090807';
-    ctx.fillRect(left + 25, 111, 6, 10);
-    ctx.fillStyle = 'rgba(255,244,220,0.9)';
-    ctx.fillRect(left + 26, 112, 2, 2);
-    // lower lid catches a thin warm line
-    ctx.fillStyle = 'rgba(92,56,41,0.55)';
-    ctx.fillRect(left + 6, 122, 36, 1);
-    // upper lid line
-    ctx.fillStyle = 'rgba(30,20,16,0.9)';
-    ctx.beginPath();
-    ctx.moveTo(left + 1, 112);
-    ctx.lineTo(left + 46, 107);
-    ctx.lineTo(left + 44, 111);
-    ctx.lineTo(left + 3, 116);
-    ctx.closePath();
-    ctx.fill();
+  };
+
+  for (const side of [-1, 1]) {
+    const half = (color: string, points: number[][]): void => plane(
+      color, points.map(([x, y]) => [128 + side * x, y]),
+    );
+    half('#8d5d4b', [[43, 61], [89, 80], [95, 155], [67, 184], [58, 158]]);
+    half('#cfa17e', [[23, 126], [57, 132], [66, 149], [41, 166], [25, 150]]);
+    half('#9d6c56', [[39, 166], [64, 154], [62, 198], [37, 220], [22, 207]]);
+    half('#764b3c', [[17, 103], [49, 90], [68, 96], [56, 122], [25, 128], [14, 117]]);
+    half('#211916', [[12, 100], [28, 93], [53, 83], [67, 85], [59, 97], [29, 103], [14, 109]]);
+    half('#27201d', [[17, 112], [45, 99], [60, 104], [54, 118], [32, 125]]);
+    half('#d0bfa3', [[21, 113], [44, 104], [54, 106], [50, 115], [33, 121]]);
+    half('#3e352e', [[29, 109], [41, 105], [45, 113], [39, 119], [31, 119]]);
+    half('#161310', [[32, 109], [38, 107], [41, 113], [36, 117], [32, 116]]);
+    half('#664335', [[17, 126], [33, 127], [51, 120], [42, 127], [29, 132]]);
+    half('#805340', [[7, 114], [19, 151], [14, 163], [5, 151]]);
   }
-
-  // Nose bridge, sides and nostrils.
-  ctx.fillStyle = 'rgba(222,165,125,0.32)';
-  ctx.fillRect(120, 108, 8, 50);
-  ctx.fillStyle = 'rgba(92,52,37,0.35)';
-  ctx.fillRect(113, 118, 5, 48);
-  ctx.fillRect(138, 118, 5, 48);
-  ctx.fillStyle = 'rgba(61,34,25,0.55)';
-  ctx.fillRect(112, 160, 14, 4);
-  ctx.fillRect(131, 160, 14, 4);
-  ctx.fillStyle = 'rgba(230,176,136,0.28)';
-  ctx.fillRect(124, 156, 10, 4);
-
-  // Stern mouth and lower lip.
-  ctx.fillStyle = 'rgba(47,26,21,0.9)';
-  ctx.beginPath();
-  ctx.moveTo(99, 181);
-  ctx.lineTo(122, 177);
-  ctx.lineTo(152, 179);
-  ctx.lineTo(158, 187);
-  ctx.lineTo(126, 190);
-  ctx.lineTo(98, 188);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = 'rgba(162,101,78,0.52)';
-  ctx.fillRect(108, 189, 41, 4);
-  ctx.fillStyle = 'rgba(73,41,31,0.55)';
-  ctx.fillRect(112, 194, 32, 2);
-
-  // Nose scar, pale with a dark edge.
-  ctx.save();
-  ctx.translate(139, 133);
-  ctx.rotate(0.42);
-  ctx.fillStyle = '#e0b091';
-  ctx.fillRect(-4, -64, 6, 110);
-  ctx.fillStyle = 'rgba(101,53,38,0.7)';
-  ctx.fillRect(2, -64, 2, 110);
-  ctx.fillStyle = 'rgba(255,218,190,0.55)';
-  ctx.fillRect(-3, -34, 2, 12);
-  ctx.restore();
-
-  // Jaw stubble and grime.
-  ctx.fillStyle = 'rgba(56,35,25,0.34)';
-  for (let i = 0; i < 150; i++) {
-    const x = 72 + ((i * 47) % 115);
-    const y = 194 + ((i * 29) % 52);
-    ctx.fillRect(x, y, 1, 2);
-  }
-  noise(ctx, 256, 900, '#3e2418', 0.11, 2);
-  noise(ctx, 256, 300, '#e4b28b', 0.1, 2);
-
+  plane('#c19373', [[117, 126], [130, 120], [137, 151], [129, 158], [119, 152]]);
+  plane('#704838', [[99, 185], [117, 177], [132, 180], [150, 177], [158, 183], [136, 186], [112, 184]]);
+  plane('#d39c78', [[110, 188], [135, 188], [151, 185], [139, 193], [118, 194]]);
+  plane('#774f41', [[86, 207], [104, 221], [147, 222], [171, 209], [159, 234], [112, 239]]);
+  // The scar breaks at the ridge rather than reading as a full-height stripe.
+  plane('#6f493e', [[114, 109], [122, 106], [129, 115], [139, 118], [146, 127], [135, 124], [128, 119]]);
+  plane('#d9a88c', [[115, 108], [123, 108], [133, 116], [143, 121], [139, 124], [128, 118]]);
+  noise(ctx, 256, 1300, '#4b2d26', 0.14, 2);
+  noise(ctx, 256, 330, '#e1b395', 0.12, 2);
   return toTexture(canvas);
 }
 
