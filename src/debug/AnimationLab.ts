@@ -33,34 +33,40 @@ interface Clip {
   direction?: 'forward' | 'left' | 'right';
 }
 
+const STATE_LABELS: Record<string, string> = {
+  idle: 'Стойка', move: 'Движение', approach: 'Сближение', strafe: 'Боковой шаг',
+  retreat: 'Отступление', attack: 'Атака', block: 'Блок', stagger: 'Оглушение',
+  dodge: 'Уклонение', hurt: 'Ранение', guardBreak: 'Блок пробит', dead: 'Гибель',
+};
+
 const CLIPS: Clip[] = [
-  { id: 'idle', label: 'Combat idle', kind: 'idle' },
-  { id: 'rage-start', label: 'Rage — activation', kind: 'idle', rage: true, rageActivation: true },
-  { id: 'rage-idle', label: 'Rage — combat stance', kind: 'idle', rage: true },
-  { id: 'rage-attack', label: 'Rage — horizontal cut', kind: 'attack', rage: true, attackKind: 'normal', comboIndex: 0 },
-  { id: 'rage-heavy', label: 'Rage — heavy cleave', kind: 'attack', rage: true, attackKind: 'heavy' },
-  { id: 'rage-spin', label: 'Rage — wide sweep', kind: 'attack', rage: true, attackKind: 'spin' },
-  { id: 'walk', label: 'Walk', kind: 'move', speed: 4.5, localZ: 1 },
-  { id: 'run', label: 'Run', kind: 'move', speed: 7.3, localZ: 1 },
-  { id: 'sprint', label: 'Sprint', kind: 'move', speed: 9.8, localZ: 1, sprint: true },
-  { id: 'back', label: 'Backpedal', kind: 'move', speed: 3.2, localZ: -1 },
-  { id: 'strafeL', label: 'Strafe left', kind: 'move', speed: 3.2, localX: -1 },
-  { id: 'strafeR', label: 'Strafe right', kind: 'move', speed: 3.2, localX: 1 },
-  { id: 'guard', label: 'Guard', kind: 'block' },
-  { id: 'attack1', label: 'Combo 1 — horizontal', kind: 'attack', attackKind: 'normal', comboIndex: 0 },
-  { id: 'attack2', label: 'Combo 2 — reverse', kind: 'attack', attackKind: 'normal', comboIndex: 1 },
-  { id: 'attack3', label: 'Combo 3 — overhead', kind: 'attack', attackKind: 'normal', comboIndex: 2 },
-  { id: 'combo', label: 'Full three-hit combo', kind: 'attack', attackKind: 'normal', comboIndex: 0 },
-  { id: 'heavy', label: 'Heavy cleave', kind: 'attack', attackKind: 'heavy' },
-  { id: 'spin', label: 'Wide sweep (Q)', kind: 'attack', attackKind: 'spin' },
-  { id: 'dodgeF', label: 'Dodge forward', kind: 'dodge', direction: 'forward' },
-  { id: 'dodgeL', label: 'Dodge left', kind: 'dodge', direction: 'left' },
-  { id: 'dodgeR', label: 'Dodge right', kind: 'dodge', direction: 'right' },
-  { id: 'hurtL', label: 'Hurt — light', kind: 'hurt', hurtKind: 'light' },
-  { id: 'hurtH', label: 'Hurt — heavy', kind: 'hurt', hurtKind: 'heavy' },
-  { id: 'break', label: 'Guard break', kind: 'hurt', hurtKind: 'guardBreak' },
-  { id: 'death', label: 'Death', kind: 'death' },
-  { id: 'victory', label: 'Victory', kind: 'victory' },
+  { id: 'idle', label: 'Боевая стойка', kind: 'idle' },
+  { id: 'rage-start', label: 'Ярость — активация', kind: 'idle', rage: true, rageActivation: true },
+  { id: 'rage-idle', label: 'Ярость — боевая стойка', kind: 'idle', rage: true },
+  { id: 'rage-attack', label: 'Ярость — горизонтальный удар', kind: 'attack', rage: true, attackKind: 'normal', comboIndex: 0 },
+  { id: 'rage-heavy', label: 'Ярость — тяжёлый удар', kind: 'attack', rage: true, attackKind: 'heavy' },
+  { id: 'rage-spin', label: 'Ярость — размашистая атака', kind: 'attack', rage: true, attackKind: 'spin' },
+  { id: 'walk', label: 'Ходьба', kind: 'move', speed: 4.5, localZ: 1 },
+  { id: 'run', label: 'Бег', kind: 'move', speed: 7.3, localZ: 1 },
+  { id: 'sprint', label: 'Спринт', kind: 'move', speed: 9.8, localZ: 1, sprint: true },
+  { id: 'back', label: 'Шаг назад', kind: 'move', speed: 3.2, localZ: -1 },
+  { id: 'strafeL', label: 'Шаг влево', kind: 'move', speed: 3.2, localX: -1 },
+  { id: 'strafeR', label: 'Шаг вправо', kind: 'move', speed: 3.2, localX: 1 },
+  { id: 'guard', label: 'Блок', kind: 'block' },
+  { id: 'attack1', label: 'Серия 1 — горизонтальный удар', kind: 'attack', attackKind: 'normal', comboIndex: 0 },
+  { id: 'attack2', label: 'Серия 2 — обратный удар', kind: 'attack', attackKind: 'normal', comboIndex: 1 },
+  { id: 'attack3', label: 'Серия 3 — удар сверху', kind: 'attack', attackKind: 'normal', comboIndex: 2 },
+  { id: 'combo', label: 'Серия из трёх ударов', kind: 'attack', attackKind: 'normal', comboIndex: 0 },
+  { id: 'heavy', label: 'Тяжёлый удар', kind: 'attack', attackKind: 'heavy' },
+  { id: 'spin', label: 'Размашистая атака (Q)', kind: 'attack', attackKind: 'spin' },
+  { id: 'dodgeF', label: 'Уклонение вперёд', kind: 'dodge', direction: 'forward' },
+  { id: 'dodgeL', label: 'Уклонение влево', kind: 'dodge', direction: 'left' },
+  { id: 'dodgeR', label: 'Уклонение вправо', kind: 'dodge', direction: 'right' },
+  { id: 'hurtL', label: 'Лёгкое попадание', kind: 'hurt', hurtKind: 'light' },
+  { id: 'hurtH', label: 'Тяжёлое попадание', kind: 'hurt', hurtKind: 'heavy' },
+  { id: 'break', label: 'Пробитие блока', kind: 'hurt', hurtKind: 'guardBreak' },
+  { id: 'death', label: 'Гибель', kind: 'death' },
+  { id: 'victory', label: 'Победа', kind: 'victory' },
 ];
 
 function makeCheckerTexture(): THREE.CanvasTexture {
@@ -252,15 +258,15 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
   ui.innerHTML = `
     <style>
       .anim-lab-body { margin:0; overflow:hidden; background:#14181c; }
-      #anim-lab-ui { position:fixed; inset:0; pointer-events:none; font-family:"Trebuchet MS",Verdana,sans-serif; color:#d8dee4; }
-      #anim-lab-ui .panel { position:absolute; top:16px; left:16px; width:318px; padding:14px 16px; background:rgba(12,16,20,.9); border:1px solid #444d55; box-shadow:0 8px 30px rgba(0,0,0,.55); pointer-events:auto; }
+      #anim-lab-ui { position:fixed; inset:0; pointer-events:none; font-family:"Trebuchet MS",Verdana,"DejaVu Sans",Arial,sans-serif; color:#d8dee4; }
+      #anim-lab-ui .panel { position:absolute; top:16px; left:16px; width:min(318px, calc(100vw - 32px)); max-height:calc(100vh - 32px); overflow:auto; padding:14px 16px; background:rgba(12,16,20,.9); border:1px solid #444d55; box-shadow:0 8px 30px rgba(0,0,0,.55); pointer-events:auto; }
       #anim-lab-ui h1 { margin:0 0 4px; font-size:17px; letter-spacing:.12em; color:#e8d9b2; font-weight:600; }
       #anim-lab-ui .sub { margin:0 0 12px; font-size:10px; letter-spacing:.18em; color:#8d979f; }
       #anim-lab-ui label { display:block; margin:9px 0 4px; font-size:10px; letter-spacing:.14em; color:#96a0a8; }
       #anim-lab-ui select, #anim-lab-ui button { font-family:inherit; }
       #anim-lab-ui select { width:100%; padding:7px 8px; background:#1b2229; color:#e0e6eb; border:1px solid #4a545c; font-size:13px; }
       #anim-lab-ui .row { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
-      #anim-lab-ui button { flex:1; min-width:58px; padding:6px 4px; background:#252d34; color:#cfd6dc; border:1px solid #4a545c; font-size:10px; letter-spacing:.08em; cursor:pointer; }
+      #anim-lab-ui button { flex:1; min-width:58px; padding:6px 4px; background:#252d34; color:#cfd6dc; border:1px solid #4a545c; font-size:10px; letter-spacing:.03em; cursor:pointer; }
       #anim-lab-ui button:hover { background:#333d46; color:#fff; }
       #anim-lab-ui button.active { background:#7d6431; border-color:#c6a45f; color:#fff5dd; }
       #anim-lab-ui input[type=range] { width:100%; accent-color:#c6a45f; }
@@ -272,45 +278,45 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
       #anim-lab-ui .badge { display:inline-block; padding:2px 6px; border:1px solid #4c5a63; font-size:9px; letter-spacing:.1em; color:#91a0aa; }
     </style>
     <div class="panel">
-      <h1>ANIMATION LAB</h1>
-      <p class="sub">GUTS / GOLDEN AGE RIG</p>
-      <label>CLIP</label>
+      <h1>Лаборатория анимаций</h1>
+      <p class="sub">Гатс · Золотой век</p>
+      <label for="clip">Анимация</label>
       <select id="clip"></select>
-      <label for="fighter">FIGHTER</label>
+      <label for="fighter">Боец</label>
       <select id="fighter">
-        <option value="guts">Guts</option><option value="swordsman">Swordsman</option>
-        <option value="shieldman">Shield bearer</option><option value="spearman">Spearman</option>
-        <option value="heavy">Heavy soldier</option><option value="samson">Samson</option>
+        <option value="guts">Гатс</option><option value="swordsman">Мечник</option>
+        <option value="shieldman">Щитоносец</option><option value="spearman">Копейщик</option>
+        <option value="heavy">Тяжёлый воин</option><option value="samson">Самсон</option>
       </select>
-      <select id="fighter-clip" aria-label="Fighter animation" hidden></select>
+      <select id="fighter-clip" aria-label="Анимация бойца" hidden></select>
       <div class="row">
-        <button id="play">PAUSE</button>
-        <button id="step">STEP +1</button>
-        <button id="reset">RESET</button>
+        <button id="play">Пауза</button>
+        <button id="step">Кадр +1</button>
+        <button id="reset">Сброс</button>
       </div>
-      <label>TIME SCALE <span id="speedVal">1.00×</span></label>
+      <label for="speed">Скорость <span id="speedVal">1.00×</span></label>
       <input id="speed" type="range" min="0.05" max="2" step="0.05" value="1">
-      <label>CAMERA</label>
+      <label>Камера</label>
       <div class="row">
-        <button data-cam="front">FRONT</button>
+        <button data-cam="front">Спереди</button>
         <button data-cam="three">3/4</button>
-        <button data-cam="side">SIDE</button>
-        <button data-cam="back">BACK</button>
-        <button data-cam="game">GAME</button>
-        <button data-cam="face">FACE</button>
+        <button data-cam="side">Сбоку</button>
+        <button data-cam="back">Сзади</button>
+        <button data-cam="game">Игровая</button>
+        <button data-cam="face">Лицо</button>
       </div>
       <div class="checks">
-        <label><input id="skeleton" type="checkbox"> Skeleton</label>
-        <label><input id="grips" type="checkbox" checked> Grip markers</label>
-        <label><input id="trailCheck" type="checkbox" checked> Blade trail</label>
-        <label><input id="hitbox" type="checkbox"> Blade / targets</label>
-        <label><input id="comparison" type="checkbox"> Compare fighters</label>
-        <label><input id="groundCheck" type="checkbox" checked> Ground</label>
-        <label><input id="turntable" type="checkbox"> Turntable</label>
+        <label><input id="skeleton" type="checkbox"> Скелет</label>
+        <label><input id="grips" type="checkbox" checked> Точки хвата</label>
+        <label><input id="trailCheck" type="checkbox" checked> След клинка</label>
+        <label><input id="hitbox" type="checkbox"> Клинок и цели</label>
+        <label><input id="comparison" type="checkbox"> Сравнить бойцов</label>
+        <label><input id="groundCheck" type="checkbox" checked> Поверхность</label>
+        <label><input id="turntable" type="checkbox"> Вращение</label>
       </div>
     </div>
     <div class="stats" id="stats"></div>
-    <div class="help">DRAG TO ORBIT · WHEEL TO ZOOM<br>SPACE PAUSE · ARROWS STEP</div>
+    <div class="help">Перетаскивание — поворот · Колесо — масштаб<br>Space — пауза · Стрелки — кадр</div>
   `;
   document.body.appendChild(ui);
 
@@ -384,7 +390,7 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
     const clips = fighterSelect.value === 'samson'
       ? ['idle', 'move', 'attack', 'stagger', 'dead']
       : ['idle', 'approach', 'strafe', 'retreat', 'attack', 'block', 'stagger', 'dead'];
-    for (const id of clips) fighterClip.add(new Option(id, id));
+    for (const id of clips) fighterClip.add(new Option(STATE_LABELS[id], id));
     for (const [id, enemy] of previewEnemies) enemy.group.visible = fighterSelect.value === id;
     previewBoss.group.visible = fighterSelect.value === 'samson';
     rig.root.visible = hero;
@@ -393,7 +399,7 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
   fighterClip.addEventListener('change', resetClip);
   playButton.addEventListener('click', () => {
     paused = !paused;
-    playButton.textContent = paused ? 'PLAY' : 'PAUSE';
+    playButton.textContent = paused ? 'Воспроизвести' : 'Пауза';
     playButton.classList.toggle('active', paused);
   });
   stepButton.addEventListener('click', () => { stepRequest += 1 / 60; });
@@ -440,7 +446,7 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
     if (event.code === 'Space') {
       event.preventDefault();
       paused = !paused;
-      playButton.textContent = paused ? 'PLAY' : 'PAUSE';
+      playButton.textContent = paused ? 'Воспроизвести' : 'Пауза';
       playButton.classList.toggle('active', paused);
     } else if (event.code === 'ArrowRight') {
       event.preventDefault();
@@ -582,7 +588,7 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
       camera.lookAt(0, height, 0);
       renderer.render(scene, camera);
       overlays.forEach((object, i) => { object.visible = show[i]; });
-      const label = `${fighterSelect.selectedOptions[0].textContent} / ${selection}`;
+      const label = `${fighterSelect.selectedOptions[0].textContent} / ${STATE_LABELS[selection] ?? ""}`;
       if (stats.textContent !== label) stats.textContent = label;
       return;
     }
@@ -713,12 +719,12 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
     const gripR = rig.wristR.getWorldPosition(new THREE.Vector3()).distanceTo(gripMainMesh.position);
     const def = getAttackDef();
     stats.innerHTML = [
-      `<b>CLIP</b> ${clip.label}`,
-      `<b>STATE</b> ${input.state}${paused ? ' / paused' : ''}`,
-      `<b>ATTACK</b> ${def ? `${def.id} ${attackElapsed.toFixed(2)} / ${attackTotal().toFixed(2)}s` : '—'}`,
-      `<b>GRIP</b> L ${gripL.toFixed(3)}m · R ${gripR.toFixed(3)}m`,
-      `<b>BLADE</b> ${base.distanceTo(tip).toFixed(2)}m · SWORD ${rig.swordModel.overallLength.toFixed(2)}m`,
-      `<b>TARGETS</b> ${hits.size} / ${targets.length}`,
+      `<b>Анимация</b> ${clip.label}`,
+      `<b>Состояние</b> ${STATE_LABELS[input.state]}${paused ? ' / пауза' : ''}`,
+      `<b>Атака</b> ${def ? `${def.name} ${attackElapsed.toFixed(2)} / ${attackTotal().toFixed(2)} с` : '—'}`,
+      `<b>Хват</b> левая ${gripL.toFixed(3)} м · правая ${gripR.toFixed(3)} м`,
+      `<b>Клинок</b> ${base.distanceTo(tip).toFixed(2)} м · Меч ${rig.swordModel.overallLength.toFixed(2)} м`,
+      `<b>Цели</b> ${hits.size} / ${targets.length}`,
     ].join('<br>');
   }
 

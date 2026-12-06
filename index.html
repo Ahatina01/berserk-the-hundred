@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -17,35 +17,35 @@
         <div class="hud-top-left">
           <div class="vitals">
             <div class="bar health-bar">
-              <div class="bar-label">GUTS</div>
+              <div class="bar-label">Здоровье</div>
               <div class="bar-track"><div id="health-fill" class="bar-fill"></div></div>
               <div id="health-text" class="bar-value">300 / 300</div>
             </div>
             <div class="bar stamina-bar">
-              <div class="bar-label">STAMINA</div>
+              <div class="bar-label">Выносливость</div>
               <div class="bar-track"><div id="stamina-fill" class="bar-fill"></div></div>
               <div id="stamina-text" class="bar-value">100</div>
             </div>
             <div class="bar rage-bar" id="rage-bar">
-              <div class="bar-label">BERSERKER RAGE</div>
+              <div class="bar-label">Ярость</div>
               <div class="bar-track"><div id="rage-fill" class="bar-fill"></div></div>
               <div id="rage-prompt" class="rage-prompt" aria-live="polite"></div>
             </div>
           </div>
           <div id="target-panel" class="target-panel hidden">
             <span class="target-diamond">◆</span>
-            <span id="target-name">SWORDSMAN</span>
+            <span id="target-name">Мечник</span>
             <span id="target-hp" class="target-hp"></span>
           </div>
         </div>
 
         <div class="hud-top-right">
           <div class="kill-counter">
-            <span class="kill-label">SLAIN</span>
+            <span class="kill-label">Побеждено врагов</span>
             <span id="kill-count" class="kill-count">0</span>
             <span class="kill-total">/ 100</span>
           </div>
-          <div id="battle-phase" class="battle-phase">THE HUNDRED</div>
+          <div id="battle-phase" class="battle-phase">Сотня воинов</div>
         </div>
 
         <div id="world-marker" class="world-marker hidden">
@@ -54,8 +54,8 @@
         </div>
 
         <div id="boss-ui" class="boss-ui hidden">
-          <div class="boss-name">SAMSON KORBOLWITZ</div>
-          <div class="boss-subtitle">THE YOUNGER BROTHER OF ADON</div>
+          <div class="boss-name">Самсон Корбольвиц</div>
+          <div class="boss-subtitle">Младший брат Адона</div>
           <div class="boss-track">
             <div id="boss-fill" class="boss-fill"></div>
             <div id="boss-phase-tick" class="boss-phase-tick"></div>
@@ -63,7 +63,7 @@
         </div>
 
         <div id="hint-bar" class="hint-bar">
-          <span>WASD MOVE</span><span>LMB STRIKE</span><span>RMB GUARD</span><span>SPACE DODGE</span><span>E HEAVY</span><span>Q WIDE SWEEP</span><span>R RAGE</span><span>TAB TARGET</span>
+          <span>WASD — Движение</span><span>LMB — Атака</span><span>RMB — Блок</span><span>Space — Уклонение</span><span>E — Тяжёлый удар</span><span>Q — Размашистая атака</span><span>R — Ярость</span><span>Tab — Цель</span>
         </div>
 
         <div id="message-banner" class="message-banner hidden">
@@ -90,19 +90,19 @@
         <div class="menu-embers" id="menu-embers"></div>
         <div class="menu-inner">
           <div class="brand">
-            <div class="brand-top">A FAN TRIBUTE TO THE BLACK SWORDSMAN</div>
+            <div class="brand-top">Фанатское посвящение Чёрному мечнику</div>
             <h1 class="game-title">BERSERK</h1>
             <div class="title-rule"><span></span><em>THE HUNDRED</em><span></span></div>
-            <div class="brand-quote">“I’ll carve my own path through hell.”</div>
+            <div class="brand-quote">«Я сам прорублю себе путь сквозь ад».</div>
           </div>
           <nav class="menu-nav">
-            <button class="menu-btn primary" data-action="start">START GAME</button>
-            <button class="menu-btn" data-action="settings">SETTINGS</button>
-            <button class="menu-btn" data-action="controls">CONTROLS</button>
+            <button class="menu-btn primary" data-action="start">Начать игру</button>
+            <button class="menu-btn" data-action="settings">Настройки</button>
+            <button class="menu-btn" data-action="controls">Управление</button>
           </nav>
           <div class="menu-footer">
-            <span>99 SOLDIERS. ONE NIGHT. NO MERCY.</span>
-            <span class="version">v1.0 — PSX/PS2 STYLE</span>
+            <span>99 воинов. Одна ночь. Без пощады.</span>
+            <span class="version">Версия 1.4 · Ретростиль</span>
           </div>
         </div>
       </div>
@@ -110,49 +110,49 @@
       <!-- ============ PAUSE ============ -->
       <div id="pause-menu" class="screen dark-screen hidden">
         <div class="menu-panel">
-          <div class="panel-heading">PAUSED</div>
+          <div class="panel-heading">Пауза</div>
           <div class="panel-decoration">✦</div>
           <nav class="menu-nav compact">
-            <button class="menu-btn" data-action="resume">RESUME</button>
-            <button class="menu-btn" data-action="settings-pause">SETTINGS</button>
-            <button class="menu-btn" data-action="restart">RESTART</button>
-            <button class="menu-btn" data-action="main-menu">MAIN MENU</button>
+            <button class="menu-btn" data-action="resume">Продолжить</button>
+            <button class="menu-btn" data-action="settings-pause">Настройки</button>
+            <button class="menu-btn" data-action="restart">Начать заново</button>
+            <button class="menu-btn" data-action="main-menu">Главное меню</button>
           </nav>
-          <div class="panel-foot">ESC — RETURN TO BATTLE</div>
+          <div class="panel-foot">Esc — Вернуться в бой</div>
         </div>
       </div>
 
       <!-- ============ SETTINGS ============ -->
       <div id="settings-menu" class="screen dark-screen hidden">
         <div class="menu-panel wide">
-          <div class="panel-heading">SETTINGS</div>
+          <div class="panel-heading">Настройки</div>
           <div class="settings-grid">
             <label class="setting-row">
-              <span>MOUSE SENSITIVITY</span>
+              <span>Чувствительность мыши</span>
               <input id="set-sensitivity" type="range" min="0.25" max="2.5" step="0.05" value="1" />
               <output id="out-sensitivity">1.00</output>
             </label>
             <label class="setting-row">
-              <span>MUSIC VOLUME</span>
+              <span>Громкость музыки</span>
               <input id="set-music" type="range" min="0" max="1" step="0.05" value="0.55" />
               <output id="out-music">55</output>
             </label>
             <label class="setting-row">
-              <span>SOUND VOLUME</span>
+              <span>Громкость эффектов</span>
               <input id="set-sfx" type="range" min="0" max="1" step="0.05" value="0.8" />
               <output id="out-sfx">80</output>
             </label>
             <label class="setting-row">
-              <span>DIFFICULTY</span>
+              <span>Сложность</span>
               <select id="set-difficulty">
-                <option value="easy">MERCIFUL</option>
-                <option value="normal" selected>SOLDIER</option>
-                <option value="hard">HUNDRED</option>
+                <option value="easy">Легко</option>
+                <option value="normal" selected>Нормально</option>
+                <option value="hard">Сложно</option>
               </select>
               <output></output>
             </label>
             <label class="setting-row">
-              <span>RENDER RESOLUTION</span>
+              <span>Разрешение рендера</span>
               <select id="set-resolution">
                 <option value="288">512 × 288</option>
                 <option value="360" selected>640 × 360</option>
@@ -161,16 +161,16 @@
               </select>
               <output></output>
             </label>
-            <div class="setting-heading">RENDER EFFECTS</div>
-            <label class="setting-check"><input id="set-dither" type="checkbox" checked /><span>DITHERING</span></label>
-            <label class="setting-check"><input id="set-grain" type="checkbox" checked /><span>FILM GRAIN</span></label>
-            <label class="setting-check"><input id="set-vignette" type="checkbox" checked /><span>VIGNETTE</span></label>
-            <label class="setting-check"><input id="set-jitter" type="checkbox" checked /><span>PS1 VERTEX JITTER</span></label>
-            <label class="setting-check"><input id="set-scanlines" type="checkbox" /><span>SCANLINES</span></label>
-            <label class="setting-check"><input id="set-shake" type="checkbox" checked /><span>CAMERA SHAKE</span></label>
+            <div class="setting-heading">Графические эффекты</div>
+            <label class="setting-check"><input id="set-dither" type="checkbox" checked /><span>Дизеринг</span></label>
+            <label class="setting-check"><input id="set-grain" type="checkbox" checked /><span>Зернистость</span></label>
+            <label class="setting-check"><input id="set-vignette" type="checkbox" checked /><span>Виньетка</span></label>
+            <label class="setting-check"><input id="set-jitter" type="checkbox" checked /><span>Дрожание вершин</span></label>
+            <label class="setting-check"><input id="set-scanlines" type="checkbox" /><span>Строки развёртки</span></label>
+            <label class="setting-check"><input id="set-shake" type="checkbox" checked /><span>Тряска камеры</span></label>
           </div>
           <div class="panel-buttons">
-            <button class="menu-btn" data-action="settings-back">BACK</button>
+            <button class="menu-btn" data-action="settings-back">Назад</button>
           </div>
         </div>
       </div>
@@ -178,23 +178,23 @@
       <!-- ============ CONTROLS ============ -->
       <div id="controls-menu" class="screen dark-screen hidden">
         <div class="menu-panel wide">
-          <div class="panel-heading">CONTROLS</div>
+          <div class="panel-heading">Управление</div>
           <div class="controls-grid">
-            <div class="control-row"><span class="keys">W A S D</span><span>MOVE</span></div>
-            <div class="control-row"><span class="keys">MOUSE</span><span>CAMERA</span></div>
-            <div class="control-row"><span class="keys">LEFT CLICK</span><span>BLADE COMBO — THREE STRIKES</span></div>
-            <div class="control-row"><span class="keys">E</span><span>HEAVY STRIKE — BREAKS GUARD</span></div>
-            <div class="control-row"><span class="keys">Q</span><span>WIDE SWEEP — CUTS THROUGH ENEMIES AHEAD</span></div>
-            <div class="control-row"><span class="keys">R</span><span>UNLEASH RAGE WHEN THE METER IS FULL</span></div>
-            <div class="control-row"><span class="keys">RIGHT CLICK</span><span>HOLD TO GUARD</span></div>
-            <div class="control-row"><span class="keys">SHIFT</span><span>SPRINT</span></div>
-            <div class="control-row"><span class="keys">SPACE</span><span>DODGE — BRIEF INVULNERABILITY</span></div>
-            <div class="control-row"><span class="keys">TAB</span><span>TARGET / CYCLE TARGET</span></div>
-            <div class="control-row"><span class="keys">ESC</span><span>PAUSE</span></div>
+            <div class="control-row"><span class="keys">WASD</span><span>Передвижение</span></div>
+            <div class="control-row"><span class="keys">Мышь</span><span>Камера</span></div>
+            <div class="control-row"><span class="keys">LMB</span><span>Обычная атака, серия из трёх ударов</span></div>
+            <div class="control-row"><span class="keys">E</span><span>Тяжёлый удар пробивает блок</span></div>
+            <div class="control-row"><span class="keys">Q</span><span>Размашистая атака по врагам впереди</span></div>
+            <div class="control-row"><span class="keys">R</span><span>Активация ярости при полной шкале</span></div>
+            <div class="control-row"><span class="keys">RMB</span><span>Удерживайте для блока</span></div>
+            <div class="control-row"><span class="keys">Shift</span><span>Спринт</span></div>
+            <div class="control-row"><span class="keys">Space</span><span>Уклонение даёт краткую неуязвимость</span></div>
+            <div class="control-row"><span class="keys">Tab</span><span>Выбор и смена цели</span></div>
+            <div class="control-row"><span class="keys">Esc</span><span>Пауза</span></div>
           </div>
-          <div class="control-note">Stamina is the blood of this battle. Every swing has a wind-up, a kill-window, and a cost. Watch the steel, not the bar.</div>
+          <div class="control-note">У каждого удара есть замах и момент попадания. Следите за клинком и оставляйте выносливость на уклонение.</div>
           <div class="panel-buttons">
-            <button class="menu-btn" data-action="controls-back">BACK</button>
+            <button class="menu-btn" data-action="controls-back">Назад</button>
           </div>
         </div>
       </div>
@@ -202,15 +202,15 @@
       <!-- ============ GAME OVER ============ -->
       <div id="death-screen" class="screen end-screen hidden">
         <div class="end-inner">
-          <div class="death-title">YOU DIED</div>
+          <div class="death-title">Вы погибли</div>
           <div class="end-rule"></div>
           <div class="end-stats">
-            <div><span>SLAIN</span><strong id="death-kills">0 / 100</strong></div>
-            <div><span>TIME</span><strong id="death-time">00:00</strong></div>
+            <div><span>Побеждено врагов</span><strong id="death-kills">0 / 100</strong></div>
+            <div><span>Время</span><strong id="death-time">00:00</strong></div>
           </div>
           <nav class="menu-nav compact">
-            <button class="menu-btn" data-action="retry">RETRY</button>
-            <button class="menu-btn" data-action="main-menu">MAIN MENU</button>
+            <button class="menu-btn" data-action="retry">Повторить</button>
+            <button class="menu-btn" data-action="main-menu">Главное меню</button>
           </nav>
         </div>
       </div>
@@ -218,23 +218,23 @@
       <!-- ============ VICTORY ============ -->
       <div id="victory-screen" class="screen end-screen hidden">
         <div class="end-inner victory-inner">
-          <div class="victory-eyebrow">THE NIGHT ENDS. THE BLOOD REMAINS.</div>
-          <div class="victory-title">THE HUNDRED<br /><span>MAN SLAYER</span></div>
+          <div class="victory-eyebrow">Победа · Ночь миновала. Кровь осталась.</div>
+          <div class="victory-title">Убийца сотни<br /><span>воинов</span></div>
           <div class="victory-score">100<span>/100</span></div>
           <div class="end-rule"></div>
           <div class="victory-stats">
-            <div><span>TIME</span><strong id="victory-time">00:00</strong></div>
-            <div><span>HITS TAKEN</span><strong id="victory-taken">0</strong></div>
-            <div><span>HITS DEALT</span><strong id="victory-dealt">0</strong></div>
-            <div><span>NORMAL STRIKES</span><strong id="victory-normal">0</strong></div>
-            <div><span>HEAVY STRIKES</span><strong id="victory-heavy">0</strong></div>
-            <div><span>WIDE SWEEPS</span><strong id="victory-spin">0</strong></div>
-            <div><span>DODGES</span><strong id="victory-dodges">0</strong></div>
-            <div><span>BLOCKED BLOWS</span><strong id="victory-blocks">0</strong></div>
+            <div><span>Время</span><strong id="victory-time">00:00</strong></div>
+            <div><span>Пропущено ударов</span><strong id="victory-taken">0</strong></div>
+            <div><span>Нанесено ударов</span><strong id="victory-dealt">0</strong></div>
+            <div><span>Обычные атаки</span><strong id="victory-normal">0</strong></div>
+            <div><span>Тяжёлые удары</span><strong id="victory-heavy">0</strong></div>
+            <div><span>Размашистые атаки</span><strong id="victory-spin">0</strong></div>
+            <div><span>Уклонения</span><strong id="victory-dodges">0</strong></div>
+            <div><span>Отражено ударов</span><strong id="victory-blocks">0</strong></div>
           </div>
           <nav class="menu-nav compact victory-nav">
-            <button class="menu-btn" data-action="retry">RETRY</button>
-            <button class="menu-btn" data-action="main-menu">MAIN MENU</button>
+            <button class="menu-btn" data-action="retry">Повторить</button>
+            <button class="menu-btn" data-action="main-menu">Главное меню</button>
           </nav>
         </div>
       </div>
@@ -250,7 +250,7 @@
       <div id="cutscene" class="cutscene hidden">
         <video id="cutscene-video" playsinline preload="auto"></video>
         <div class="cutscene-vignette"></div>
-        <button id="cutscene-skip" class="cutscene-skip">SKIP ▸</button>
+        <button id="cutscene-skip" class="cutscene-skip">Пропустить ▸</button>
         <div class="cutscene-caption" id="cutscene-caption"></div>
       </div>
 
@@ -258,7 +258,7 @@
       <div id="loading" class="screen dark-screen hidden">
         <div class="loading-inner">
           <div class="loading-rune">✦</div>
-          <div class="loading-text">THE FOREST REMEMBERS</div>
+          <div class="loading-text">Лес помнит</div>
         </div>
       </div>
     </div>
@@ -266,7 +266,7 @@
       <div class="boot-inner">
         <div class="boot-title">BERSE<span>R</span>K</div>
         <div class="boot-sub">THE HUNDRED</div>
-        <div class="boot-hint">CLICK TO BEGIN</div>
+        <div class="boot-hint">Нажмите, чтобы начать</div>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>

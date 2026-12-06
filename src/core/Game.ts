@@ -214,7 +214,7 @@ export class Game {
     this.createRun();
     this.state = 'ready';
     this.ui.beginGameplay();
-    this.ui.showMessage('CLICK TO TAKE UP THE SWORD', 'THE HUNDRED AWAIT', 0);
+    this.ui.showMessage('Возьмите меч', 'Нажмите, чтобы начать бой', 0);
     const fade = this.ui.fadeFromBlack(700);
     if (this.input.isPointerLocked) this.startPlaying();
     await fade;
@@ -287,7 +287,7 @@ export class Game {
     this.hudState.boss = null;
     this.hudState.showBoss = false;
     this.hudState.bossKilled = false;
-    this.hudState.battlePhase = 'THE HUNDRED';
+    this.hudState.battlePhase = 'Сотня воинов';
     this.camera.update(0.016, this.player.position, this.world);
   }
 
@@ -328,7 +328,7 @@ export class Game {
     this.camera.pitch = CAMERA.pitchDefault;
     this.input.clearTransient();
     this.audio.playMusic('battle');
-    this.ui.showMessage('NIGHT OF THE HUNDRED', '99 SOLDIERS. ONE NIGHT.', 2600);
+    this.ui.showMessage('Ночь сотни воинов', '99 воинов. Одна ночь.', 2600);
     this.ui.showLetterbox();
     window.setTimeout(() => {
       if (this.state === 'playing' || this.state === 'paused') this.ui.hideLetterbox();
@@ -415,7 +415,7 @@ export class Game {
     this.createRun();
     this.state = 'ready';
     this.ui.beginGameplay();
-    this.ui.showMessage('CLICK TO TAKE UP THE SWORD', 'RISE AGAIN', 0);
+    this.ui.showMessage('Возьмите меч', 'Нажмите, чтобы вернуться в бой', 0);
     if (this.input.isPointerLocked) this.startPlaying();
     await this.ui.fadeFromBlack(550);
     if (this.state === 'ready' && this.input.isPointerLocked) this.startPlaying();
@@ -446,7 +446,7 @@ export class Game {
     if (this.stats.kills >= 99 && !this.pendingBoss && !this.bossSpawned) {
       this.pendingBoss = true;
       this.bossSpawnTimer = 2.2;
-      this.ui.showMessage('THE HUNDRED ARE SLAIN', 'ONLY THE FOREST REMAINS', 2100);
+      this.ui.showMessage('Сотня разбита', 'В лесу стало тихо', 2100);
     }
   };
 
@@ -455,7 +455,7 @@ export class Game {
   };
 
   private handleGuardBreak = (): void => {
-    this.ui.showMessage('GUARD BROKEN', 'CATCH YOUR BREATH', 950);
+    this.ui.showMessage('Блок пробит', 'Переведите дух', 950);
   };
 
   private handlePlayerDeath = (): void => {
@@ -482,7 +482,7 @@ export class Game {
     this.input.exitLock();
     this.ui.hideMessage();
     this.ui.showLetterbox();
-    this.ui.showMessage('THE HUNDRED MAN SLAYER', 'THE NIGHT ENDS. THE BLOOD REMAINS.', 0);
+    this.ui.showMessage('Убийца сотни воинов', 'Ночь миновала. Кровь осталась.', 0);
     this.audio.playMusic('ending');
     void this.runVictorySequence();
   };
@@ -603,7 +603,7 @@ export class Game {
       }
       if (this.boss.phase === 2 && !this.phaseTwoAnnounced) {
         this.phaseTwoAnnounced = true;
-        this.ui.showMessage('PHASE II', 'THE BEAST WITHIN THE STEEL', 2000);
+        this.ui.showMessage('Вторая фаза', 'Зверь под сталью', 2000);
         this.ui.flashDamage();
       }
     }
@@ -622,13 +622,13 @@ export class Game {
     }
     if (this.milestoneIndex === 0 && this.stats.kills >= 25) {
       this.milestoneIndex = 1;
-      this.ui.showMessage('A QUARTER OF THE HUNDRED', 'THE FOREST TIGHTENS', 1700);
+      this.ui.showMessage('Четверть сотни пала', 'Кольцо сжимается', 1700);
     } else if (this.milestoneIndex === 1 && this.stats.kills >= 50) {
       this.milestoneIndex = 2;
-      this.ui.showMessage('HALF THE HUNDRED FALL', 'STEEL GROWS HEAVY', 1700);
+      this.ui.showMessage('Половина сотни пала', 'Меч тяжелеет', 1700);
     } else if (this.milestoneIndex === 2 && this.stats.kills >= 75) {
       this.milestoneIndex = 3;
-      this.ui.showMessage('THE RANKS BREAK', 'ONLY THE STRONG REMAIN', 1700);
+      this.ui.showMessage('Строй разбит', 'Остались сильнейшие', 1700);
     }
   }
 
@@ -636,7 +636,7 @@ export class Game {
     if (this.stats.kills >= 99 && !this.bossSpawned && !this.pendingBoss) {
       this.pendingBoss = true;
       this.bossSpawnTimer = 2.2;
-      this.ui.showMessage('THE HUNDRED ARE SLAIN', 'ONLY THE FOREST REMAINS', 2100);
+      this.ui.showMessage('Сотня разбита', 'В лесу стало тихо', 2100);
     }
     if (!this.pendingBoss || this.bossSpawned || !this.player || this.player.isDead) return;
     this.bossSpawnTimer -= dt;
@@ -698,7 +698,7 @@ export class Game {
     this.ui.hideMessage();
     this.ui.hideGameplayHud();
     this.ui.showLetterbox();
-    this.ui.showCinematicTitle('SAMSON KORBOLWITZ', 'THE YOUNGER BROTHER OF ADON');
+    this.ui.showCinematicTitle('Самсон Корбольвиц', 'Младший брат Адона');
     this.ui.setBossVisible(false);
     this.audio.playMusic('boss');
     this.audio.playSfx('bossRoar', this.boss.position, 1);
@@ -725,7 +725,7 @@ export class Game {
       this.readyAfterBoss = true;
       this.ui.hideCinematicTitle();
       this.ui.beginGameplay();
-      this.ui.showMessage('CLICK TO FACE SAMSON', 'THE YOUNGER BROTHER OF ADON', 0);
+      this.ui.showMessage('Нажмите, чтобы сразиться с Самсоном', 'Младший брат Адона', 0);
     }
   }
 
@@ -746,7 +746,7 @@ export class Game {
     this.ui.hideCinematicTitle();
     this.ui.setBossVisible(true);
     this.audio.playMusic('boss');
-    this.ui.showMessage('SAMSON KORBOLWITZ', 'THE YOUNGER BROTHER OF ADON', 2200);
+    this.ui.showMessage('Самсон Корбольвиц', 'Младший брат Адона', 2200);
   }
 
   private updateDying(dt: number): void {
@@ -925,12 +925,12 @@ export class Game {
   }
 
   private getBattlePhaseText(): string {
-    if (this.boss) return 'SAMSON KORBOLWITZ';
+    if (this.boss) return 'Самсон Корбольвиц';
     const kills = this.stats.kills;
-    if (kills < 25) return 'THE FIRST RANKS';
-    if (kills < 55) return 'THE FOREST CLOSES';
-    if (kills < 82) return 'BLOOD WITHOUT END';
-    return 'THE LAST OF THE HUNDRED';
+    if (kills < 25) return 'Первые ряды';
+    if (kills < 55) return 'Лес смыкается';
+    if (kills < 82) return 'Кровопролитие';
+    return 'Последние из сотни';
   }
 
   /* ------------------------------------------------------------------ */

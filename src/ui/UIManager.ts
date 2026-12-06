@@ -410,7 +410,7 @@ export class UIManager {
       this.lastRage = rage;
       this.rageFill.style.width = `${rage}%`;
     }
-    const rageLabel = player.rageActive ? 'RAGE ACTIVE' : player.rageReady ? 'PRESS R — UNLEASH RAGE' : '';
+    const rageLabel = player.rageActive ? 'Ярость активна' : player.rageReady ? 'Нажмите R, чтобы активировать ярость' : '';
     if (this.ragePrompt.textContent !== rageLabel) {
       this.ragePrompt.textContent = rageLabel;
       this.rageBar.classList.toggle('ready', player.rageReady);
@@ -504,7 +504,7 @@ export class UIManager {
     this.worldMarker.style.left = `${x.toFixed(1)}px`;
     this.worldMarker.style.top = `${y.toFixed(1)}px`;
     const distance = camera.position.distanceTo(target.position);
-    this.worldMarkerDistance.textContent = `${Math.round(distance)}m`;
+    this.worldMarkerDistance.textContent = `${Math.round(distance)} м`;
     this.worldMarker.classList.remove('hidden');
     this.targetMarkerVisible = true;
   }

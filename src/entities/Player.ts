@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PLAYER, RAGE, type AttackDef, type DifficultyPreset } from '../config/gameConfig';
+import { PLAYER, RAGE, SOLDIER_ATTACK_BALANCE, type AttackDef, type DifficultyPreset } from '../config/gameConfig';
 import { buildGuts, type GutsRig } from '../models/GutsModel';
 import { InputManager } from '../core/InputManager';
 import type { World } from '../world/World';
@@ -585,7 +585,9 @@ export class Player {
 
     let connected = false;
     let blockedAny = false;
-    const damage = def.damage * this.damageMultiplier * (this.rageActive ? RAGE.damage : 1);
+    const rageDamage = this.rageActive ? RAGE.damage : 1;
+    const damage = def.damage * this.damageMultiplier * rageDamage;
+    const soldierDamage = this.attackKind === 'heavy' ? def.damage * this.difficulty.enemyHealth * rageDamage : damage;
     const knockback = def.knockback * (this.rageActive ? RAGE.knockback : 1);
     const heavy = this.attackKind !== 'normal';
 
@@ -593,8 +595,11 @@ export class Player {
       if (!enemy.alive || this.hitTargets.has(enemy)) continue;
       if (!this.bladeSweep.intersects(enemy.position, enemy.radius, 1.76 * enemy.scale)) continue;
       this.hitTargets.add(enemy);
+      const targetDamage = this.attackKind === 'spin'
+        ? Math.max(soldierDamage, enemy.maxHealth * SOLDIER_ATTACK_BALANCE.sweepMinHealthRatio * rageDamage)
+        : soldierDamage;
       const result: DamageResult = enemy.takeHit(
-        damage,
+        targetDamage,
         this.group.position.x,
         this.group.position.z,
         knockback,

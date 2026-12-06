@@ -41,7 +41,7 @@ const bossWarningMaterial = basic(0x64231b, { transparent: true, opacity: 0.26, 
 export class Samson implements LockTarget {
   readonly model: SamsonModel;
   readonly group: THREE.Group;
-  readonly targetLabel = 'SAMSON KORBOLWITZ';
+  readonly targetLabel = 'Самсон Корбольвиц';
   readonly isBoss = true;
   readonly radius = BOSS.radius;
   readonly hitHeight = 2.25;

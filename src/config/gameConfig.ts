@@ -18,7 +18,7 @@ export interface DifficultyPreset {
 
 export const DIFFICULTIES: Record<Difficulty, DifficultyPreset> = {
   easy: {
-    label: 'MERCIFUL',
+    label: 'Легко',
     enemyDamage: 0.68,
     enemyHealth: 0.8,
     playerDamage: 1.15,
@@ -28,7 +28,7 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyPreset> = {
     maxActive: 9,
   },
   normal: {
-    label: 'SOLDIER',
+    label: 'Нормально',
     enemyDamage: 1,
     enemyHealth: 1,
     playerDamage: 1,
@@ -38,7 +38,7 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyPreset> = {
     maxActive: 12,
   },
   hard: {
-    label: 'HUNDRED',
+    label: 'Сложно',
     enemyDamage: 1.28,
     enemyHealth: 1.15,
     playerDamage: 0.95,
@@ -132,10 +132,17 @@ export const RAGE = {
   knockback: 1.45,
 };
 
+// The heavy strike is tuned to 90% of a swordsman's base health. Scale it
+// with soldier health on each difficulty. The sweep has a lethal floor for
+// soldiers, while Samson receives the configured damage with his usual rules.
+export const SOLDIER_ATTACK_BALANCE = {
+  sweepMinHealthRatio: 1,
+};
+
 export const PLAYER = {
   maxHealth: 300,
-  maxStamina: 125,
-  staminaRegen: 28.75,
+  maxStamina: 175,
+  staminaRegen: 33.0625,
   staminaRegenDelay: 0.7,
   walkSpeed: 4.5,
   runSpeed: 7.3,
@@ -170,11 +177,11 @@ export const PLAYER = {
     normal: [
       {
         id: 'normal1',
-        name: 'STRIKE',
+        name: 'Рубящий удар',
         windup: 0.16,
         active: 0.13,
         recover: 0.32,
-        damage: 42,
+        damage: 50.4,
         range: 3.6,
         arc: Math.PI * 0.72,
         stamina: 8,
@@ -186,11 +193,11 @@ export const PLAYER = {
       },
       {
         id: 'normal2',
-        name: 'REVERSE',
+        name: 'Обратный удар',
         windup: 0.15,
         active: 0.13,
         recover: 0.34,
-        damage: 45,
+        damage: 54,
         range: 3.7,
         arc: Math.PI * 0.78,
         stamina: 8,
@@ -202,11 +209,11 @@ export const PLAYER = {
       },
       {
         id: 'normal3',
-        name: 'CLEAVE',
+        name: 'Удар сверху',
         windup: 0.2,
         active: 0.17,
         recover: 0.44,
-        damage: 66,
+        damage: 79.2,
         range: 3.8,
         arc: Math.PI * 0.92,
         stamina: 11,
@@ -219,11 +226,11 @@ export const PLAYER = {
     ] as AttackDef[],
     heavy: {
       id: 'heavy',
-      name: 'HEAVY STRIKE',
+      name: 'Тяжёлый удар',
       windup: 0.62,
       active: 0.16,
       recover: 0.62,
-      damage: 110,
+      damage: 64.8,
       range: 4.2,
       arc: Math.PI * 0.62,
       stamina: 26,
@@ -235,11 +242,11 @@ export const PLAYER = {
     } as AttackDef,
     spin: {
       id: 'spin',
-      name: 'WIDE SWEEP',
+      name: 'Размашистая атака',
       windup: 0.34,
       active: 0.46,
       recover: 0.72,
-      damage: 62,
+      damage: 190,
       range: 4.4,
       arc: Math.PI * (200 / 180),
       stamina: 34,
@@ -281,7 +288,7 @@ export interface EnemyTypeDef {
 export const ENEMY_TYPES: Record<EnemyTypeId, EnemyTypeDef> = {
   swordsman: {
     id: 'swordsman',
-    label: 'SWORDSMAN',
+    label: 'Мечник',
     health: 72,
     damage: 16,
     speed: 4.35,
@@ -303,7 +310,7 @@ export const ENEMY_TYPES: Record<EnemyTypeId, EnemyTypeDef> = {
   },
   shieldman: {
     id: 'shieldman',
-    label: 'SHIELD BEARER',
+    label: 'Щитоносец',
     health: 104,
     damage: 13,
     speed: 3.15,
@@ -325,7 +332,7 @@ export const ENEMY_TYPES: Record<EnemyTypeId, EnemyTypeDef> = {
   },
   spearman: {
     id: 'spearman',
-    label: 'SPEARMAN',
+    label: 'Копейщик',
     health: 58,
     damage: 18,
     speed: 3.8,
@@ -347,7 +354,7 @@ export const ENEMY_TYPES: Record<EnemyTypeId, EnemyTypeDef> = {
   },
   heavy: {
     id: 'heavy',
-    label: 'BRUTE',
+    label: 'Тяжёлый воин',
     health: 190,
     damage: 27,
     speed: 2.55,
@@ -415,7 +422,7 @@ export const BOSS = {
   attacks: [
     {
       id: 'sweep',
-      name: 'CHAIN SWEEP',
+      name: 'Взмах цепом',
       windup: 0.95,
       active: 0.42,
       recover: 1.1,
@@ -429,7 +436,7 @@ export const BOSS = {
     },
     {
       id: 'smash',
-      name: 'IRON FALL',
+      name: 'Железный обвал',
       windup: 1.25,
       active: 0.22,
       recover: 1.15,
@@ -444,7 +451,7 @@ export const BOSS = {
     },
     {
       id: 'spin',
-      name: 'GRINDING WHEEL',
+      name: 'Железное колесо',
       windup: 0.8,
       active: 0.55,
       recover: 1.2,
@@ -458,7 +465,7 @@ export const BOSS = {
     },
     {
       id: 'bash',
-      name: 'SHIELD BASH',
+      name: 'Удар щитом',
       windup: 0.5,
       active: 0.16,
       recover: 0.72,
@@ -472,7 +479,7 @@ export const BOSS = {
     },
     {
       id: 'quake',
-      name: 'EARTH BREAKER',
+      name: 'Сотрясение земли',
       windup: 1.55,
       active: 0.36,
       recover: 1.35,
@@ -487,7 +494,7 @@ export const BOSS = {
     },
     {
       id: 'fury',
-      name: 'CHAIN FURY',
+      name: 'Ярость цепа',
       windup: 0.7,
       active: 1.2,
       recover: 1.0,
