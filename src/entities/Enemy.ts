@@ -423,7 +423,7 @@ export class Enemy implements LockTarget {
     const angle = Math.atan2(dx, dz);
     const inArc = angleDiff(angle, this.yaw) <= this.type.attackArc * 0.5;
     if (dist <= this.type.attackRange + 0.46 + 0.35 && inArc) {
-      player.receiveHit(this.damage, this.position.x, this.position.z, false, this.typeId === 'heavy');
+      player.receiveHit(this.damage, this.position.x, this.position.z, false, this.typeId === 'heavy', 'soldier');
       if (this.typeId === 'heavy') {
         ctx.effects.dustBurst(this.position.x + Math.sin(this.yaw) * 1.5, this.position.y, this.position.z + Math.cos(this.yaw) * 1.5, 14, 0.9, 1.3);
       }

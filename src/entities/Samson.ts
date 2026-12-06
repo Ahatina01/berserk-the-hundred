@@ -417,7 +417,7 @@ export class Samson implements LockTarget {
     );
     if (!inRange) return;
     const unblockable = attack.effect === 'quake' || attack.effect === 'fury';
-    player.receiveHit(attack.damage * this.difficulty.enemyDamage, this.position.x, this.position.z, unblockable, true);
+    player.receiveHit(attack.damage * this.difficulty.enemyDamage, this.position.x, this.position.z, unblockable, true, 'boss');
   }
 
   private updateRecover(dt: number, ctx: BossContext): void {

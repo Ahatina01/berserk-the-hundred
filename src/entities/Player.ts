@@ -840,7 +840,14 @@ export class Player {
   /* Damage                                                             */
   /* ------------------------------------------------------------------ */
 
-  receiveHit(damage: number, fromX: number, fromZ: number, unblockable: boolean, heavy: boolean): PlayerHurtResult {
+  receiveHit(
+    damage: number,
+    fromX: number,
+    fromZ: number,
+    unblockable: boolean,
+    heavy: boolean,
+    source: 'soldier' | 'boss',
+  ): PlayerHurtResult {
     if (this.isDead) return { outcome: 'dead', damage: 0 };
     if (this.rageActive) return { outcome: 'invulnerable', damage: 0 };
     const ctx = this.currentContext;
@@ -852,13 +859,15 @@ export class Player {
     const frontal = angleDiff(dirAngle, this.yaw) < PLAYER.block.angle * 0.5;
     const guardActive = this.blocking && this.stamina > 0 && !unblockable && frontal;
 
-    // Late heavy/spin active frames shrug off interruption.
-    const hyperArmor =
+    const fromSoldier = source === 'soldier';
+    // Preserve the existing active-frame protection against boss hits.
+    const hyperArmor = fromSoldier || (
       this.state === 'attack' &&
       (this.attackKind === 'heavy' || this.attackKind === 'spin') &&
       this.attackDef !== null &&
       this.attackElapsed >= this.attackDef.windup &&
-      this.attackElapsed <= this.attackDef.windup + this.attackDef.active;
+      this.attackElapsed <= this.attackDef.windup + this.attackDef.active
+    );
 
     if (guardActive) {
       const cost = damage * PLAYER.block.staminaPerDamage;
@@ -868,16 +877,18 @@ export class Player {
         const chip = damage * PLAYER.block.chipDamage;
         this.health = Math.max(0, this.health - chip);
         this.invulnerabilityTimer = 0.18;
-        this.velocity.x += Math.sin(dirAngle) * 1.2;
-        this.velocity.z += Math.cos(dirAngle) * 1.2;
-        this.blockRecoilTimer = 0.28;
+        if (!fromSoldier) {
+          this.velocity.x += Math.sin(dirAngle) * 1.2;
+          this.velocity.z += Math.cos(dirAngle) * 1.2;
+          this.blockRecoilTimer = 0.28;
+        }
         if (ctx) {
           ctx.stats.blocks++;
           ctx.onPlayerDamaged(chip, true);
           ctx.effects.sparkBurst(this.group.position.x, this.group.position.y + 1.25, this.group.position.z, 14, 1);
           ctx.audio.playSfx('block', null, 0.9);
           ctx.camera.addShake(0.26);
-          ctx.triggerHitstop(0.045);
+          if (!fromSoldier) ctx.triggerHitstop(0.045);
         }
         if (this.health <= 0) {
           this.die();
@@ -890,14 +901,16 @@ export class Player {
       this.exhausted = true;
       this.health = Math.max(0, this.health - damage * 0.5);
       this.blocking = false;
-      this.state = 'guardBreak';
-      this.hurtKind = 'guardBreak';
-      this.attackHitWindow = false;
-      this.attackTrailActive = false;
-      this.guardBreakTimer = PLAYER.block.breakStagger;
       this.staminaRegenDelay = 1.2;
-      this.velocity.x += Math.sin(dirAngle) * 4;
-      this.velocity.z += Math.cos(dirAngle) * 4;
+      if (!fromSoldier) {
+        this.state = 'guardBreak';
+        this.hurtKind = 'guardBreak';
+        this.attackHitWindow = false;
+        this.attackTrailActive = false;
+        this.guardBreakTimer = PLAYER.block.breakStagger;
+        this.velocity.x += Math.sin(dirAngle) * 4;
+        this.velocity.z += Math.cos(dirAngle) * 4;
+      }
       this.invulnerabilityTimer = 0.4;
       if (ctx) {
         ctx.stats.hitsTaken++;
@@ -907,8 +920,8 @@ export class Player {
         ctx.effects.bloodBurst(this.group.position.x, this.group.position.y + 1.2, this.group.position.z, Math.sin(dirAngle), Math.cos(dirAngle), 8, 0.8);
         ctx.audio.playSfx('metal', null, 1);
         ctx.audio.playSfx('hurt', null, 0.8);
-        ctx.camera.addShake(0.55);
-        ctx.triggerHitstop(0.07);
+        ctx.camera.addShake(fromSoldier ? 0.2 : 0.55);
+        if (!fromSoldier) ctx.triggerHitstop(0.07);
       }
       if (this.health <= 0) {
         this.die();
@@ -917,16 +930,18 @@ export class Player {
       return { outcome: 'guardBreak', damage: damage * 0.5 };
     }
 
-    const finalDamage = damage * (heavy ? 1 : 1);
+    const finalDamage = damage;
     this.health = Math.max(0, this.health - finalDamage);
     this.invulnerabilityTimer = PLAYER.hurtInvulnerability;
     this.staminaRegenDelay = 0.8;
-    const dir = Math.atan2(this.group.position.x - fromX, this.group.position.z - fromZ);
-    const knock = (heavy ? 7.5 : 3.2) * (this.state === 'attack' && this.attackKind === 'heavy' ? 0.35 : 1);
-    this.velocity.x += Math.sin(dir) * knock;
-    this.velocity.z += Math.cos(dir) * knock;
+    if (!fromSoldier) {
+      const dir = Math.atan2(this.group.position.x - fromX, this.group.position.z - fromZ);
+      const knock = (heavy ? 7.5 : 3.2) * (this.state === 'attack' && this.attackKind === 'heavy' ? 0.35 : 1);
+      this.velocity.x += Math.sin(dir) * knock;
+      this.velocity.z += Math.cos(dir) * knock;
+      this.hurtKind = heavy ? 'heavy' : 'light';
+    }
 
-    this.hurtKind = heavy ? 'heavy' : 'light';
     if (!hyperArmor) {
       this.state = 'hurt';
       this.hurtTimer = PLAYER.hurtStagger;
@@ -952,8 +967,8 @@ export class Player {
       );
       ctx.audio.playSfx('hurt', null, 0.9);
       ctx.audio.playSfx(heavy ? 'hitHeavy' : 'hit', null, 0.9);
-      ctx.camera.addShake(heavy ? 0.7 : 0.4);
-      ctx.triggerHitstop(0.05);
+      ctx.camera.addShake(fromSoldier ? 0.17 : heavy ? 0.7 : 0.4);
+      if (!fromSoldier) ctx.triggerHitstop(0.05);
     }
 
     if (this.health <= 0) {
