@@ -13,7 +13,7 @@ import { createEnemyModel } from '../models/EnemyModel';
 import { SamsonModel } from '../models/SamsonModel';
 import { Enemy } from '../entities/Enemy';
 import { Samson } from '../entities/Samson';
-import { clamp, TAU } from '../utils/math';
+import { clamp } from '../utils/math';
 
 type ClipKind = 'idle' | 'move' | 'block' | 'attack' | 'dodge' | 'hurt' | 'death' | 'victory';
 
@@ -39,7 +39,7 @@ const CLIPS: Clip[] = [
   { id: 'rage-idle', label: 'Rage — combat stance', kind: 'idle', rage: true },
   { id: 'rage-attack', label: 'Rage — horizontal cut', kind: 'attack', rage: true, attackKind: 'normal', comboIndex: 0 },
   { id: 'rage-heavy', label: 'Rage — heavy cleave', kind: 'attack', rage: true, attackKind: 'heavy' },
-  { id: 'rage-spin', label: 'Rage — whirlwind', kind: 'attack', rage: true, attackKind: 'spin' },
+  { id: 'rage-spin', label: 'Rage — wide sweep', kind: 'attack', rage: true, attackKind: 'spin' },
   { id: 'walk', label: 'Walk', kind: 'move', speed: 4.5, localZ: 1 },
   { id: 'run', label: 'Run', kind: 'move', speed: 7.3, localZ: 1 },
   { id: 'sprint', label: 'Sprint', kind: 'move', speed: 9.8, localZ: 1, sprint: true },
@@ -52,7 +52,7 @@ const CLIPS: Clip[] = [
   { id: 'attack3', label: 'Combo 3 — overhead', kind: 'attack', attackKind: 'normal', comboIndex: 2 },
   { id: 'combo', label: 'Full three-hit combo', kind: 'attack', attackKind: 'normal', comboIndex: 0 },
   { id: 'heavy', label: 'Heavy cleave', kind: 'attack', attackKind: 'heavy' },
-  { id: 'spin', label: 'Whirlwind', kind: 'attack', attackKind: 'spin' },
+  { id: 'spin', label: 'Wide sweep (Q)', kind: 'attack', attackKind: 'spin' },
   { id: 'dodgeF', label: 'Dodge forward', kind: 'dodge', direction: 'forward' },
   { id: 'dodgeL', label: 'Dodge left', kind: 'dodge', direction: 'left' },
   { id: 'dodgeR', label: 'Dodge right', kind: 'dodge', direction: 'right' },
@@ -297,6 +297,7 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
         <button data-cam="side">SIDE</button>
         <button data-cam="back">BACK</button>
         <button data-cam="game">GAME</button>
+        <button data-cam="face">FACE</button>
       </div>
       <div class="checks">
         <label><input id="skeleton" type="checkbox"> Skeleton</label>
@@ -347,6 +348,7 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
   let cameraYaw = 0.55;
   let cameraPitch = 0.18;
   let cameraDistance = 6.32;
+  let faceCloseup = false;
   let dragging = false;
   let lastPointerX = 0;
   let lastPointerY = 0;
@@ -361,8 +363,10 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
   ui.querySelectorAll<HTMLButtonElement>('[data-cam]').forEach((button) => {
     button.addEventListener('click', () => {
       const mode = button.dataset.cam;
+      faceCloseup = mode === 'face';
       if (mode === 'front') setCamera(0, 0.15);
       else if (mode === 'three') setCamera(0.55, 0.18);
+      else if (mode === 'face') setCamera(0.32, 0.02);
       else if (mode === 'game') setCamera(Math.PI + 0.08, 0.33);
       else if (mode === 'side') setCamera(Math.PI * 0.5, 0.12);
       else setCamera(Math.PI, 0.15);
@@ -459,8 +463,8 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
     resetHits();
     targets.forEach(({ capsule, ground }, i) => {
       const spinning = clip.attackKind === 'spin';
-      const angle = spinning ? i * TAU / targets.length : (i - 2) * 0.46;
-      const distance = spinning ? 1.65 : 2.15;
+      const angle = (i - 2) * (spinning ? 0.68 : 0.46);
+      const distance = spinning ? 2.18 : 2.15;
       ground.set(Math.sin(angle) * distance, 0, Math.cos(angle) * distance);
       capsule.position.x = ground.x;
       capsule.position.z = ground.z;
@@ -602,9 +606,7 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
           const movementTime = Math.max(0, Math.min(attackElapsed, activeEnd) - Math.max(previousElapsed, start));
           rig.root.position.z += movementTime * def.lunge / (activeEnd - start);
         }
-        rig.root.rotation.y = clip.attackKind === 'spin'
-          ? TAU * clamp((attackElapsed - def.windup) / def.active, 0, 1)
-          : 0;
+
       } else if (clip.kind === 'dodge') {
         if (elapsed > 0.4) elapsed = 0;
       } else if (clip.kind === 'hurt') {
@@ -693,8 +695,10 @@ export function startAnimationLab(canvas: HTMLCanvasElement): void {
     // Camera.
     const target = comparison.visible
       ? new THREE.Vector3(0.28, 1.96, 0)
-      : new THREE.Vector3(0, 1.24, rig.root.position.z * 0.55);
-    const distance = comparison.visible ? Math.max(cameraDistance, 8.6) : cameraDistance;
+      : faceCloseup
+        ? rig.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.11, 0))
+        : new THREE.Vector3(0, 1.24, rig.root.position.z * 0.55);
+    const distance = comparison.visible ? Math.max(cameraDistance, 8.6) : faceCloseup ? 0.86 : cameraDistance;
     const cosPitch = Math.cos(cameraPitch);
     camera.position.set(
       target.x + Math.sin(cameraYaw) * cosPitch * distance,

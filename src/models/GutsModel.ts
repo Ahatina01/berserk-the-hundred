@@ -22,17 +22,18 @@ import {
 const C = {
   skin: 0xb98967,
   skinShadow: 0x8d5e46,
-  steel: 0x99a5ae,
+  steel: 0x9197a2,
   steelDark: 0x59646e,
   steelLight: 0xc3ced6,
   brass: 0xb08d50,
   leather: 0x61422b,
   leatherDark: 0x362418,
   leatherLight: 0x7d5a3b,
-  cloth: 0x3a3f46,
-  clothDark: 0x292d33,
-  clothAlt: 0x50534e,
-  cape: 0x3b352e,
+  cloth: 0x616270,
+  clothDark: 0x555662,
+  clothAlt: 0x60615b,
+  cape: 0x70332d,
+  wrap: 0xc3a484,
   hair: 0x181512,
   mouth: 0x4b2c23,
   scar: 0xd7a184,
@@ -95,8 +96,8 @@ function getMaterials(): Materials {
   const face = new THREE.MeshLambertMaterial({
     map: createFaceTexture(),
     flatShading: true,
-    emissive: 0x160d09,
-    emissiveIntensity: 0.35,
+    emissive: 0x2a1812,
+    emissiveIntensity: 0.32,
   });
   const armor = new THREE.MeshPhongMaterial({
     map: createSteelTexture(),
@@ -146,8 +147,8 @@ function tuneRing(ring: LoftRing): LoftRing {
 function createHeadSolid(): THREE.BufferGeometry {
   const rings = [
     { y: -0.07, width: 0.073, depth: 0.091, center: 0.056, flatness: 0.66 },
-    { y: -0.048, width: 0.118, depth: 0.118, center: 0.052, flatness: 0.62 },
-    { y: -0.016, width: 0.164, depth: 0.143, center: 0.04, flatness: 0.63 },
+    { y: -0.048, width: 0.130, depth: 0.124, center: 0.058, flatness: 0.55 },
+    { y: -0.016, width: 0.172, depth: 0.150, center: 0.046, flatness: 0.55 },
     { y: 0.032, width: 0.169, depth: 0.159, center: 0.043, flatness: 0.74 },
     { y: 0.074, width: 0.191, depth: 0.183, center: 0.035, flatness: 0.72 },
     { y: 0.102, width: 0.18, depth: 0.178, center: 0.034, flatness: 0.84 },
@@ -741,7 +742,9 @@ export function createGutsModel(): GutsRig {
     [[0.066, 0.188, 0.096], [0.084, 0.251, 0.028], [0.11, 0.284, -0.058]],
     [[0.093, 0.164, 0.062], [0.111, 0.211, 0.007], [0.126, 0.23, -0.055]],
     [[-0.036, 0.222, 0.107], [-0.054, 0.179, 0.124], [-0.08, 0.152, 0.113]],
-    [[0.018, 0.221, 0.111], [0.004, 0.188, 0.127], [-0.018, 0.169, 0.126]],
+    [[0.018, 0.221, 0.111], [0.004, 0.192, 0.134], [-0.016, 0.143, 0.133]],
+    [[0.043, 0.235, 0.102], [0.041, 0.177, 0.137], [0.032, 0.146, 0.128]],
+    [[-0.032, 0.242, 0.105], [-0.041, 0.176, 0.139], [-0.056, 0.149, 0.125]],
     [[0.092, 0.195, 0.054], [0.106, 0.122, 0.055], [0.098, 0.08, 0.044]],
     [[-0.092, 0.195, 0.052], [-0.106, 0.124, 0.053], [-0.098, 0.091, 0.046]],
   ];
@@ -779,9 +782,11 @@ export function createGutsModel(): GutsRig {
     upperSkin.push(
       createLoft(
         [
-          tuneRing({ y: 0.02, width: 0.145, depth: 0.145, z: 0 }),
-          tuneRing({ y: -0.09, width: 0.175, depth: 0.165, z: 0 }),
-          tuneRing({ y: -0.2, width: 0.16, depth: 0.145, z: 0 }),
+          tuneRing({ y: 0.045, width: 0.124, depth: 0.137, z: -0.013 }),
+          tuneRing({ y: -0.048, width: 0.183, depth: 0.185, z: -0.018, x: side * 0.013 }),
+          tuneRing({ y: -0.117, width: 0.17, depth: 0.193, z: 0.012, x: side * 0.014 }),
+          tuneRing({ y: -0.185, width: 0.153, depth: 0.178, z: 0.016, x: side * 0.008 }),
+          tuneRing({ y: -0.235, width: 0.151, depth: 0.145, z: 0.004 }),
           tuneRing({ y: -0.3, width: 0.11, depth: 0.11, z: 0 }),
           tuneRing({ y: -0.35, width: 0.095, depth: 0.095, z: 0 }),
         ],
@@ -811,6 +816,7 @@ export function createGutsModel(): GutsRig {
     const lowerSkin: THREE.BufferGeometry[] = [];
     const lowerLeather: THREE.BufferGeometry[] = [];
     const lowerArmor: THREE.BufferGeometry[] = [];
+    const wraps: THREE.BufferGeometry[] = [];
     lowerSkin.push(
       createLoft(
         [
@@ -857,12 +863,30 @@ export function createGutsModel(): GutsRig {
         { color: C.leatherDark, segments: 8, capTop: false, capBottom: false, uvScale: [2, 1] },
       ),
     );
-    for (const part of [...lowerSkin, ...lowerLeather, ...lowerArmor]) {
+    if (side > 0) {
+      // The unarmored sword arm carries a frayed linen binding.
+      for (let i = 0; i < 6; i++) {
+        const y = -0.135 - i * 0.028;
+        const width = 0.128 - i * 0.005;
+        const band = createLoft([
+          tuneRing({ y, width, depth: width * 0.96 }),
+          tuneRing({ y: y - 0.032, width: width - 0.005, depth: width * 0.94 }),
+        ], { color: i % 2 === 0 ? C.wrap : 0xa18467, segments: 8, capTop: false, capBottom: false });
+        band.rotateZ(i % 2 === 0 ? 0.11 : -0.08);
+        wraps.push(band);
+      }
+      lowerLeather.forEach(geo => geo.dispose());
+      lowerArmor.forEach(geo => geo.dispose());
+      lowerLeather.length = 0;
+      lowerArmor.length = 0;
+    }
+    for (const part of [...lowerSkin, ...lowerLeather, ...lowerArmor, ...wraps]) {
       part.scale(1.32, armLowerLength / 0.31, 1.30);
     }
     attach(elbow, lowerSkin, materials.skin);
     attach(elbow, lowerLeather, materials.leather);
     attach(elbow, lowerArmor, materials.armor);
+    attach(elbow, wraps, materials.cloth);
 
     const wrist = new THREE.Group();
     wrist.position.set(0, -armLowerLength, 0);
@@ -942,9 +966,10 @@ export function createGutsModel(): GutsRig {
     const thigh = new THREE.Group();
     thigh.position.set(side * 0.115, -0.06, 0);
     hips.add(thigh);
+    const thighCloth: THREE.BufferGeometry[] = [];
     const thighLeather: THREE.BufferGeometry[] = [];
     const thighArmor: THREE.BufferGeometry[] = [];
-    thighLeather.push(
+    thighCloth.push(
       createLoft(
         [
           tuneRing({ y: 0.0, width: 0.235, depth: 0.24, z: 0 }),
@@ -979,7 +1004,8 @@ export function createGutsModel(): GutsRig {
         { color: C.steelDark, segments: 6, uvScale: [1, 1] },
       ),
     );
-    for (const part of [...thighLeather, ...thighArmor]) part.scale(1.23, legUpperLength / 0.45, 1.17);
+    for (const part of [...thighCloth, ...thighLeather, ...thighArmor]) part.scale(1.23, legUpperLength / 0.45, 1.17);
+    attach(thigh, thighCloth, materials.cloth);
     attach(thigh, thighLeather, materials.leather);
     attach(thigh, thighArmor, materials.armor);
 
@@ -1038,19 +1064,21 @@ export function createGutsModel(): GutsRig {
   const cape = new THREE.Group();
   cape.position.set(0, 0.31, -0.155);
   chest.add(cape);
-  const capeGeo = createCape(0.35, 0.4, 0.24, 9, 3, C.cape, 0.24);
+  const capeGeo = createCape(0.76, 0.79, 1.24, 12, 6, C.cape, 0.2);
   const capeMesh = new THREE.Mesh(capeGeo, materials.cape);
   capeMesh.castShadow = false;
   cape.add(capeMesh);
   const capeCollar = createLoft(
     [
-      tuneRing({ y: 0.02, width: 0.52, depth: 0.3, z: 0 }),
-      tuneRing({ y: 0.075, width: 0.49, depth: 0.28, z: 0 }),
+      tuneRing({ y: 0.305, width: 0.79, depth: 0.46, z: 0.035 }),
+      tuneRing({ y: 0.375, width: 0.75, depth: 0.45, z: 0.025 }),
+      tuneRing({ y: 0.414, width: 0.56, depth: 0.39, z: 0.012 }),
+      tuneRing({ y: 0.445, width: 0.32, depth: 0.28, z: 0.014 }),
     ],
-    { color: C.leatherDark, segments: 10, capTop: false, capBottom: false, uvScale: [3, 1] },
+    { color: C.cape, segments: 12, capTop: false, capBottom: false, uvScale: [2, 1], shade: 0.2 },
   );
-  const capeCollarMesh = new THREE.Mesh(capeCollar, materials.leather);
-  cape.add(capeCollarMesh);
+  const capeCollarMesh = new THREE.Mesh(capeCollar, materials.cape);
+  chest.add(capeCollarMesh);
   for (const side of [-1, 1] as const) {
     const clasp = new THREE.CylinderGeometry(0.028, 0.028, 0.018, 6);
     clasp.rotateZ(Math.PI * 0.5);

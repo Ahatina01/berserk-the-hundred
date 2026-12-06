@@ -44,7 +44,7 @@ Without those files, the game skips cutscenes and uses procedural music.
 - A crowd Combat Director with attack tokens (3–5 simultaneous attackers,
   scaling by phase/difficulty), surround slots, separation, obstacle avoidance,
   aggression phases and reinforcement waves.
-- Guts' combat kit: three-hit combo, heavy guard-breaking strike, 360° whirlwind,
+- Guts' combat kit: three-hit combo, heavy guard-breaking strike, wide frontal sweep,
   frontal guard with guard break, stamina-gated sprint and directional dodge
   with i-frames.
 - A rebuilt Golden Age Guts with custom lofted anatomy instead of stacked
@@ -53,8 +53,9 @@ Without those files, the game skips cutscenes and uses procedural music.
   bracers, tassets and tall boots. The face is a single deformed low-poly head
   with a painted 256×256 face atlas (narrow eyes, heavy scowl, nose scar,
   stubble), and the black hair is built from curved ribbon locks and a shaped
-  cap rather than random spikes. The greatsword is 1.97 m long with a wider
-  faceted blade, fuller texture, dark crossguard and wrapped two-handed grip.
+  cap, with a folded red mantle and a worn linen wrap on the sword arm. The
+  2.52 m greatsword has a dark slab blade, bright cutting bevels, a semicircular
+  guard and a wrapped two-handed grip.
 - An anatomical procedural rig with pelvis, spine, chest, neck, head, shoulder,
   elbow, wrist, hip, knee and ankle pivots. A chest weapon socket plus analytic
   two-bone IK keeps both hands locked to the grip during two-handed stances,
@@ -68,8 +69,8 @@ Without those files, the game skips cutscenes and uses procedural music.
   two-bone leg IK, including per-foot terrain height.
 - Wind-up / active / recovery combat phases. Damage is sampled from the actual
   world-space blade segment against enemy capsules, once per target per swing,
-  so hit timing matches the visible steel. The whirlwind uses the blade's
-  radial sweep rather than an unconditional radial damage circle. Hitstop,
+  so hit timing matches the visible steel. The Q sweep uses a broad frontal blade
+  arc while the fighter keeps his aim direction. Hitstop,
   camera shake, blood, sparks, dust, blade trails and enemy hit reactions are
   preserved.
 - Enemies use tapered armour silhouettes, wrist markers and two-handed IK for
@@ -92,7 +93,7 @@ Without those files, the game skips cutscenes and uses procedural music.
 | Mouse | Camera / pointer lock |
 | Left click | Three-hit sword combo (buffer the next cut during the swing) |
 | `E` | Heavy strike — breaks normal guard |
-| `Q` | Whirlwind — 360° crowd control |
+| `Q` | Wide sweep through enemies ahead |
 | Right click (hold) | Guard |
 | `Shift` | Sprint |
 | `Space` | Directional dodge with i-frames; also cancels early attack recovery |
@@ -115,9 +116,9 @@ Open **`http://127.0.0.1:5173/?debug=animation`** for a standalone, neutral-lit
 character inspection mode. It is dynamically imported and does not add to the
 normal game bundle. It includes:
 
-- Orbit camera (drag), wheel zoom and front / 3-4 / side / back presets.
+- Orbit camera (drag), wheel zoom and front / 3-4 / side / back / face presets.
 - Every clip: idle, walk, run, sprint, backpedal, strafes, guard, all three
-  combo cuts, full combo, heavy cleave, whirlwind, dodges, light/heavy hurt,
+  combo cuts, full combo, heavy cleave, wide sweep, dodges, light/heavy hurt,
   guard break, death and victory.
 - Play/pause, single-frame step, 0.05–2× time scale, looping and a treadmill
   ground so locomotion can be judged in place.

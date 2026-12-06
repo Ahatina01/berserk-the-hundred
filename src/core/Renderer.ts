@@ -19,6 +19,7 @@ const POST_FRAGMENT = /* glsl */ `
   uniform float uVignette;
   uniform float uScanlines;
   uniform float uRage;
+  uniform float uRageFlash;
   varying vec2 vUv;
 
   float bayer4(vec2 fragCoord) {
@@ -83,9 +84,11 @@ const POST_FRAGMENT = /* glsl */ `
       color *= vig;
     }
 
-    float rageEdge = smoothstep(0.22, 0.69, length(vUv - 0.5));
-    color = mix(color, vec3(0.20, 0.025, 0.02), uRage * rageEdge * 0.38);
-    color.r += uRage * 0.024;
+    float rageEdge = smoothstep(0.21, 0.68, length(vUv - 0.5));
+    vec3 bloodGrade = vec3(luminance * 1.18 + 0.07, luminance * 0.34, luminance * 0.27);
+    color = mix(color, bloodGrade, uRage * 0.13);
+    color = mix(color, vec3(0.14, 0.016, 0.023), uRage * rageEdge * 0.34);
+    color = mix(color, vec3(0.42, 0.05, 0.04), uRageFlash * 0.15);
 
     if (uScanlines > 0.5) {
       float line = mod(gl_FragCoord.y, 2.0);
@@ -144,6 +147,7 @@ export class RetroRenderer {
         uVignette: { value: 1 },
         uScanlines: { value: 0 },
         uRage: { value: 0 },
+        uRageFlash: { value: 0 },
       },
       vertexShader: POST_VERTEX,
       fragmentShader: POST_FRAGMENT,
@@ -178,7 +182,8 @@ export class RetroRenderer {
 
   render(scene: THREE.Scene, camera: THREE.Camera, elapsed: number, rage = false, ragePulse = 0): void {
     const uniform = this.postMaterial.uniforms.uRage;
-    uniform.value += ((rage ? 0.62 : 0) + ragePulse * 0.38 - uniform.value) * 0.16;
+    uniform.value += ((rage ? 1 : 0) - uniform.value) * 0.16;
+    this.postMaterial.uniforms.uRageFlash.value = ragePulse * ragePulse;
     this.postMaterial.uniforms.uTime.value = elapsed;
     this.renderer.setRenderTarget(this.target);
     this.renderer.clear(true, true, false);

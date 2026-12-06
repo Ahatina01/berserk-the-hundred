@@ -167,7 +167,7 @@ export function createLeatherTexture(): THREE.CanvasTexture {
 
 export function createClothTexture(): THREE.CanvasTexture {
   const { canvas, ctx } = makeCanvas(128);
-  ctx.fillStyle = '#5b6068';
+  ctx.fillStyle = '#85858c';
   ctx.fillRect(0, 0, 128, 128);
   for (let y = 0; y < 128; y += 4) {
     ctx.fillStyle = y % 8 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.07)';
@@ -200,7 +200,7 @@ export function createHairTexture(): THREE.CanvasTexture {
 
 export function createBladeTexture(): THREE.CanvasTexture {
   const { canvas, ctx } = makeCanvas(256);
-  ctx.fillStyle = '#aab6c1';
+  ctx.fillStyle = '#c9c4c6';
   ctx.fillRect(0, 0, 256, 256);
   const grad = ctx.createLinearGradient(0, 0, 256, 0);
   grad.addColorStop(0, 'rgba(255,255,255,0.18)');
@@ -209,7 +209,19 @@ export function createBladeTexture(): THREE.CanvasTexture {
   grad.addColorStop(1, 'rgba(20,28,36,0.24)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
-  noise(ctx, 256, 1000, '#4b5964', 0.16, 3);
+  for (let i = 0; i < 17; i++) {
+    const x = (i * 49) % 256;
+    const y = (i * 71) % 256;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(255,235,222,0.12)' : 'rgba(41,36,43,0.095)';
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + 32, y + 9);
+    ctx.lineTo(x + 53, y + 62);
+    ctx.lineTo(x + 8, y + 51);
+    ctx.closePath();
+    ctx.fill();
+  }
+  noise(ctx, 256, 1400, '#4b4b55', 0.16, 3);
   noise(ctx, 256, 500, '#eef7ff', 0.12, 2);
   // nicks along both edges
   ctx.fillStyle = 'rgba(40,48,55,0.65)';

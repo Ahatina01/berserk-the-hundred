@@ -16,7 +16,6 @@ import {
   dampAngle,
   easeOutCubic,
   shortestAngle,
-  TAU,
 } from '../utils/math';
 import { BladeSweep } from '../combat/BladeSweep';
 import type { DamageResult, LockTarget, PlayerHurtResult } from '../combat/types';
@@ -95,7 +94,6 @@ export class Player {
   private queuedCombo = false;
   private swingSoundPlayed = false;
   private attackTrailActive = false;
-  private spinAngle = 0;
   private dodgeDirX = 0;
   private dodgeDirZ = 1;
   private sprinting = false;
@@ -160,7 +158,6 @@ export class Player {
     this.hurtTimer = 0;
     this.guardBreakTimer = 0;
     this.comboResetTimer = 0;
-    this.spinAngle = 0;
     this.velocity.set(0, 0, 0);
     this.hitTargets.clear();
     this.stepDistance = 0;
@@ -428,7 +425,6 @@ export class Player {
       }
     }
 
-    this.spinAngle = damp(this.spinAngle, 0, 20, dt);
     this.state = this.blocking ? 'block' : hasMoveInput ? 'move' : 'idle';
     this.attackTrailActive = false;
   }
@@ -482,7 +478,7 @@ export class Player {
       this.attackTrailActive = true;
       if (this.attackKind === 'spin' && wasElapsed < activeStart) {
         ctx.effects.dustBurst(this.group.position.x, this.group.position.y, this.group.position.z, 26, 1.8, 2.2);
-        ctx.effects.shockwave(this.group.position.x, this.group.position.y, this.group.position.z, 3.3, 0x6a5a43, 0.55);
+
         ctx.camera.addShake(0.22);
       }
     }
@@ -502,13 +498,6 @@ export class Player {
         this.startAttack('normal', next, cameraYaw, ctx, locked);
         return;
       }
-    }
-
-    if (this.attackKind === 'spin') {
-      const t = clamp((this.attackElapsed - activeStart) / Math.max(0.01, def.active), 0, 1);
-      this.spinAngle = t * TAU;
-    } else {
-      this.spinAngle = damp(this.spinAngle, 0, 25, dt);
     }
 
     // Keep a small amount of steering early in the wind-up.
@@ -537,7 +526,6 @@ export class Player {
     this.attackDef = null;
     this.attackTrailActive = false;
     this.queuedCombo = false;
-    this.spinAngle = 0;
     this.staminaRegenDelay = Math.max(this.staminaRegenDelay, 0.5);
     if (wasCombo && index < 2) {
       this.comboResetTimer = PLAYER.comboWindow;
@@ -575,7 +563,6 @@ export class Player {
     this.attackHitWindow = false;
     this.hitTargets.clear();
     this.attackHitstopTriggered = false;
-    this.spinAngle = 0;
     this.comboResetTimer = 0;
     this.yaw = this.getAimYaw(cameraYaw, locked);
     this.velocity.x *= 0.2;
@@ -715,7 +702,6 @@ export class Player {
     const speedCurve = 1 - easeOutCubic(t) * 0.65;
     this.velocity.x = this.dodgeDirX * PLAYER.dodge.speed * speedCurve;
     this.velocity.z = this.dodgeDirZ * PLAYER.dodge.speed * speedCurve;
-    this.spinAngle = 0;
     this.attackTrailActive = false;
     if (this.dodgeTime >= PLAYER.dodge.duration) {
       this.state = 'idle';
@@ -753,7 +739,6 @@ export class Player {
       if (this.guardBreakTimer <= 0) this.state = 'idle';
     }
     this.attackTrailActive = false;
-    this.spinAngle = 0;
     this.velocity.x = damp(this.velocity.x, 0, 5, dt);
     this.velocity.z = damp(this.velocity.z, 0, 5, dt);
   }
@@ -795,7 +780,7 @@ export class Player {
   }
 
   private updateGroupTransform(dt: number): void {
-    const yaw = this.yaw + this.spinAngle;
+    const yaw = this.yaw;
     if (dt > 0.0001) {
       const targetTurn = shortestAngle(yaw - this.lastYaw) / dt;
       this.turnRate = damp(this.turnRate, targetTurn, 14, dt);
@@ -830,7 +815,8 @@ export class Player {
       this.rig.swordTip.getWorldPosition(this.bladeTipWorld);
       // Only the outer part of the blade leaves a ribbon; a full guard-to-tip
       // ribbon becomes a giant opaque fan at this weapon length.
-      this.bladeBaseWorld.lerp(this.bladeTipWorld, this.rageActive ? 0.36 : 0.52);
+      const trailStart = this.attackKind === 'spin' ? 0.27 : 0.49;
+      this.bladeBaseWorld.lerp(this.bladeTipWorld, this.rageActive ? trailStart - 0.10 : trailStart);
       ctx.effects.swordTrail.update(dt, true, this.bladeBaseWorld, this.bladeTipWorld, this.rageActive ? 0.13 : 0.085);
     } else {
       ctx.effects.swordTrail.update(dt, false, null, null);
@@ -937,7 +923,6 @@ export class Player {
       this.blocking = false;
       this.queuedCombo = false;
       this.comboIndex = 0;
-      this.spinAngle = 0;
     }
 
     if (ctx) {
@@ -977,7 +962,6 @@ export class Player {
     this.blocking = false;
     this.deathTime = 0;
     this.velocity.set(0, 0, 0);
-    this.spinAngle = 0;
     this.attackTrailActive = false;
     this.celebrating = false;
     this.rig.sword.rotation.set(0.2, 0, 0.3);

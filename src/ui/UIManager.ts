@@ -397,12 +397,10 @@ export class UIManager {
       this.healthFill.style.width = `${Math.max(0, player.healthRatio) * 100}%`;
       this.healthText.textContent = `${health} / ${player.maxHealth}`;
     }
-    const stamina = Math.round(player.stamina);
-    const staminaLabel = `${stamina} / ${player.maxStamina}`;
-    if (this.staminaText.textContent !== staminaLabel) this.staminaText.textContent = staminaLabel;
     const staminaPct = Math.round(player.staminaRatio * 100);
     if (staminaPct !== this.lastStamina) {
       this.lastStamina = staminaPct;
+      this.staminaText.textContent = String(staminaPct);
       this.staminaFill.style.width = `${staminaPct}%`;
       this.staminaFill.classList.toggle('exhausted', player.exhausted);
     }

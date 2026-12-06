@@ -47,6 +47,9 @@ export function createLoft(rings: LoftRing[], opts: LoftOptions): THREE.BufferGe
   const indices: number[] = [];
   const [uvScaleU, uvScaleV] = opts.uvScale ?? [1, 1];
   const shade = opts.shade ?? 0.1;
+  // Most limbs are authored from shoulder to wrist. Normalize the ring order
+  // so UVs, shading gradients and back-face culling agree for either direction.
+  if (rings[0].y > rings[rings.length - 1].y) rings = [...rings].reverse();
   const minY = rings[0].y;
   const maxY = rings[rings.length - 1].y;
   const height = Math.max(0.0001, maxY - minY);
@@ -77,7 +80,7 @@ export function createLoft(rings: LoftRing[], opts: LoftOptions): THREE.BufferGe
       const b = r * segments + next;
       const c = (r + 1) * segments + s;
       const d = (r + 1) * segments + next;
-      indices.push(a, c, b, b, c, d);
+      indices.push(a, b, c, b, d, c);
     }
   }
 
@@ -134,6 +137,7 @@ export function createShell(
   const [uvScaleU, uvScaleV] = opts.uvScale ?? [1, 1];
   const shade = opts.shade ?? 0.1;
   const cols = segments + 1;
+  if (rings[0].y > rings[rings.length - 1].y) rings = [...rings].reverse();
   const minY = rings[0].y;
   const maxY = rings[rings.length - 1].y;
   const height = Math.max(0.0001, maxY - minY);
@@ -145,7 +149,7 @@ export function createShell(
     for (let s = 0; s <= segments; s++) {
       const a = startAngle + ((endAngle - startAngle) * s) / segments;
       const x = (ring.x ?? 0) + superPoint(a, ring.width * 0.5, square);
-      const z = (ring.z ?? 0) + superPoint(a + Math.PI * 0.5, ring.depth * 0.5, square);
+      const z = (ring.z ?? 0) + superPoint(a - Math.PI * 0.5, ring.depth * 0.5, square);
       positions.push(x, ring.y, z);
       const vertical = (ring.y - minY) / height;
       const facing = Math.cos(a - Math.PI * 0.5);
@@ -164,7 +168,7 @@ export function createShell(
     for (let s = 0; s <= segments; s++) {
       const a = startAngle + ((endAngle - startAngle) * s) / segments;
       const x = (ring.x ?? 0) + superPoint(a, ring.width * 0.5, square) * shrinkX;
-      const z = (ring.z ?? 0) + superPoint(a + Math.PI * 0.5, ring.depth * 0.5, square) * shrinkZ;
+      const z = (ring.z ?? 0) + superPoint(a - Math.PI * 0.5, ring.depth * 0.5, square) * shrinkZ;
       positions.push(x, ring.y, z);
       const vertical = (ring.y - minY) / height;
       colors.push(...vertexColor(ring.color ?? opts.color, 0.68 + shade * vertical * 0.5));
@@ -260,7 +264,7 @@ export function createDome(
       const b = a + 1;
       const c = (r + 1) * stride + j;
       const d = c + 1;
-      indices.push(a, c, b, b, c, d);
+      indices.push(a, b, c, b, d, c);
     }
   }
   const geo = new THREE.BufferGeometry();
@@ -359,18 +363,20 @@ export function createCape(
   const colors: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
-  const jag = [0.0, 0.16, 0.05, 0.23, 0.08, 0.19, 0.02, 0.14, 0.0];
+  const jag = [-0.09, 0.02, 0.08, -0.07, 0.13, 0.16, 0.03, -0.095, 0.08, 0.02, -0.12, -0.04, -0.15];
+  const foldDepth = [0.00, -0.038, -0.025, 0.038, 0.065, 0.018, -0.045, -0.049, 0.045, 0.065, 0.006, -0.035, -0.005];
   for (let r = 0; r <= rows; r++) {
     const t = r / rows;
-    const w = widthTop + (widthBottom - widthTop) * t;
+    const w = THREE.MathUtils.lerp(widthTop, widthBottom, t) + Math.sin(t * Math.PI) * 0.17;
     for (let c = 0; c <= cols; c++) {
       const u = c / cols;
-      const x = (u - 0.5) * w;
+      const x = (u - 0.5) * w - 0.085 * t * t;
       const hem = r === rows ? jag[c % jag.length] : 0;
       const y = -t * height - hem;
-      const z = -0.16 - Math.sin(u * Math.PI) * 0.08 + Math.sin(t * 3.1 + u * 5.0) * 0.012;
+      const crease = foldDepth[c % foldDepth.length];
+      const z = -0.085 - Math.sin(u * Math.PI) * 0.075 - t * 0.18 + crease * (0.25 + 0.75 * t);
       positions.push(x, y, z);
-      const fold = 0.9 + Math.sin(u * Math.PI * 3.0) * 0.06 + (1 - t) * shade;
+      const fold = 0.91 - crease * 2.2 + (1 - t) * shade;
       colors.push(...vertexColor(color, fold));
       uvs.push(u, 1 - t);
     }

@@ -239,6 +239,9 @@ export class GutsAnimator {
   private readonly shoulderWorld = new THREE.Vector3();
   private readonly reachCorrection = new THREE.Vector3();
   private readonly chestLocalCorrection = new THREE.Vector3();
+  private readonly leftShoulderWorld = new THREE.Vector3();
+  private readonly offGripOffset = new THREE.Vector3();
+  private readonly gripDelta = new THREE.Vector3();
   private phase = 0;
   private time = 0;
   private smoothedSpeed = 0;
@@ -766,7 +769,7 @@ export class GutsAnimator {
     const active = Math.max(0.01, def.active);
     const recover = Math.max(0.01, def.recover);
     const activeEnd = windup + active;
-    const strikeEnd = windup + active * 0.64;
+    const strikeEnd = windup + active * (input.attackKind === 'spin' ? 0.52 : 0.64);
 
     copyPose(this.windupPose, this.basePose);
     copyPose(this.strikePose, this.basePose);
@@ -779,10 +782,12 @@ export class GutsAnimator {
       t = easeInOutCubic(clamp(elapsed / windup, 0, 1));
       phase = 'windup';
     } else if (elapsed < strikeEnd) {
-      t = easeInOutCubic(clamp((elapsed - windup) / Math.max(0.01, strikeEnd - windup), 0, 1));
+      const progress = clamp((elapsed - windup) / Math.max(0.01, strikeEnd - windup), 0, 1);
+      t = input.attackKind === 'spin' ? progress * progress : easeInOutCubic(progress);
       phase = 'strike';
     } else if (elapsed < activeEnd) {
-      t = easeOutCubic(clamp((elapsed - strikeEnd) / Math.max(0.01, activeEnd - strikeEnd), 0, 1));
+      const progress = clamp((elapsed - strikeEnd) / Math.max(0.01, activeEnd - strikeEnd), 0, 1);
+      t = input.attackKind === 'spin' ? 1 - (1 - progress) ** 2 : easeOutCubic(progress);
       phase = 'follow';
     } else {
       t = easeInOutCubic(clamp((elapsed - activeEnd) / recover, 0, 1));
@@ -1123,68 +1128,54 @@ export class GutsAnimator {
   }
 
   private spinKeys(windup: Pose, strike: Pose, follow: Pose): void {
-    // Coil against the coming 360° turn, then extend the blade into the arc.
-    windup.hips[1] = 0.42;
-    windup.hips[2] = 0.16;
-    windup.spine[1] = 0.26;
-    windup.chest[1] = 0.46;
-    windup.chest[0] = 0.02;
-    windup.hipY = -0.09;
-    windup.hipX = 0.04;
+    // The actor keeps its aim yaw. Hips lead the turn and the blade passes
+    // through the front before the shoulders carry it to the opposite side.
+    windup.hips[1] = 0.36;
+    windup.hips[2] = 0.1;
+    windup.spine[1] = 0.21;
+    windup.chest[1] = 0.48;
+    windup.hipY = -0.15;
+    windup.hipX = 0.08;
     windup.thighL[0] = -0.28;
-    windup.thighR[0] = 0.26;
-    windup.kneeL[0] = 0.42;
-    windup.kneeR[0] = 0.36;
-    windup.weaponPos[0] = 0.14;
-    windup.weaponPos[1] = 0.02;
-    windup.weaponPos[2] = 0.29;
-    windup.weaponDir[0] = 0.92;
-    windup.weaponDir[1] = 0.18;
-    windup.weaponDir[2] = 0.12;
-    windup.weaponRoll = 0.24;
-    windup.pauldronL[0] = -0.18;
-    windup.cape[0] = 0.22;
-    windup.gripTarget = 1;
+    windup.thighR[0] = 0.30;
+    windup.kneeL[0] = 0.43;
+    windup.kneeR[0] = 0.38;
+    windup.weaponPos = [0.24, -0.30, 0.28];
+    windup.weaponDir = [0.67, 0.02, 0.74];
+    windup.weaponRoll = 0.25;
+    windup.cape = [0.13, 0.28, 0.07];
 
-    strike.hips[1] = -0.2;
-    strike.hips[2] = 0.02;
-    strike.spine[1] = -0.16;
-    strike.chest[1] = -0.2;
-    strike.chest[0] = 0.12;
-    strike.hipY = -0.13;
-    strike.hipX = 0.06;
-    strike.thighL[0] = -0.34;
-    strike.thighR[0] = 0.3;
-    strike.kneeL[0] = 0.5;
-    strike.kneeR[0] = 0.4;
-    strike.weaponPos[0] = 0.12;
-    strike.weaponPos[1] = -0.03;
-    strike.weaponPos[2] = 0.35;
-    strike.weaponDir[0] = 0.97;
-    strike.weaponDir[1] = 0.03;
-    strike.weaponDir[2] = 0.2;
-    strike.weaponRoll = 0.04;
-    strike.cape[0] = 0.48;
-    strike.gripTarget = 1;
+    strike.hips[1] = -0.12;
+    strike.spine[1] = 0.06;
+    strike.chest[1] = 0.12;
+    strike.chest[0] = 0.22;
+    strike.hipY = -0.23;
+    strike.hipZ = 0.12;
+    strike.thighL[0] = -0.42;
+    strike.thighR[0] = 0.27;
+    strike.kneeL[0] = 0.54;
+    strike.kneeR[0] = 0.38;
+    strike.weaponPos = [0.04, -0.33, 0.51];
+    strike.weaponDir = [-0.06, 0.035, 1];
+    strike.weaponRoll = 0.02;
+    strike.cape = [0.24, 0.16, -0.11];
 
     follow.hips[1] = -0.38;
-    follow.hips[2] = -0.1;
+    follow.hips[2] = -0.12;
     follow.spine[1] = -0.22;
-    follow.chest[1] = -0.32;
-    follow.hipY = -0.15;
+    follow.chest[1] = -0.45;
+    follow.chest[0] = 0.10;
+    follow.hipX = -0.1;
+    follow.hipY = -0.19;
+    follow.hipZ = 0.10;
     follow.thighL[0] = -0.38;
     follow.thighR[0] = 0.34;
-    follow.kneeL[0] = 0.56;
-    follow.kneeR[0] = 0.44;
-    follow.weaponPos[0] = 0.15;
-    follow.weaponPos[1] = -0.07;
-    follow.weaponPos[2] = 0.32;
-    follow.weaponDir[0] = 0.95;
-    follow.weaponDir[1] = -0.08;
-    follow.weaponDir[2] = 0.26;
-    follow.weaponRoll = 0.02;
-    follow.cape[0] = 0.55;
-    follow.gripTarget = 1;
+    follow.kneeL[0] = 0.51;
+    follow.kneeR[0] = 0.45;
+    follow.weaponPos = [-0.20, -0.28, 0.37];
+    follow.weaponDir = [-0.69, 0.015, 0.72];
+    follow.weaponRoll = -0.22;
+    follow.cape = [0.30, -0.27, -0.13];
   }
 
   private applyPose(lambda: number, dt: number): void {
@@ -1317,50 +1308,56 @@ export class GutsAnimator {
     qRoll.setFromAxisAngle(UP, p.weaponRoll);
     this.socketQuat.copy(qAlign).multiply(qRoll);
 
-    // Pull the whole weapon toward the chest if either grip has left the arm's
-    // reach. Moving the socket is far less noticeable than a detached hand, and
-    // it keeps slide/big swings legal when the blade is fully extended.
-    rig.chest.getWorldQuaternion(this.chestWorldQuat);
-    const desiredSwordQuat = qHand.copy(this.chestWorldQuat).multiply(this.socketQuat);
-    this.targetSocketWorld.copy(this.socketTarget).applyMatrix4(rig.chest.matrixWorld);
-    const maxReach = (rig.armLengths.upper + rig.armLengths.lower) * 0.975;
-    this.reachCorrection.set(0, 0, 0);
-    let corrections = 0;
-    for (const [shoulder, grip] of [
-      [rig.shoulderR, rig.gripMain],
-      [rig.shoulderL, rig.gripOff],
-    ] as const) {
-      this.gripDesired.copy(grip.position).applyQuaternion(desiredSwordQuat).add(this.targetSocketWorld);
-      shoulder.getWorldPosition(this.shoulderWorld);
-      const distance = this.gripDesired.distanceTo(this.shoulderWorld);
-      if (distance > maxReach) {
-        this.reachCorrection.addScaledVector(
-          this.gripDesired.sub(this.shoulderWorld).normalize(),
-          -(distance - maxReach) * 1.03,
-        );
-        corrections++;
-      }
-    }
-    if (corrections > 0) {
-      this.reachCorrection.multiplyScalar(1 / corrections);
-      this.chestLocalCorrection.copy(this.reachCorrection).applyQuaternion(qDir.copy(this.chestWorldQuat).invert());
-      this.socketTarget.add(this.chestLocalCorrection);
-    }
-
     if (!this.weaponInitialized) {
       rig.weaponSocket.position.copy(this.socketTarget);
       this.currentSocketQuat.copy(this.socketQuat);
-      rig.weaponSocket.quaternion.copy(this.currentSocketQuat);
       this.weaponInitialized = true;
-      return;
+    } else {
+      // Preserve the sword's inertia while applying reach limits to the
+      // interpolated socket, which is the transform the IK actually sees.
+      const lambda = attacking ? 58 : input.state === 'block' ? 32 : 18;
+      const blend = 1 - Math.exp(-lambda * dt);
+      rig.weaponSocket.position.lerp(this.socketTarget, blend);
+      this.currentSocketQuat.slerp(this.socketQuat, blend);
     }
-    // Fast attacks need the blade to follow authored keys closely; locomotion
-    // and idle keep a little more inertia so the sword has weight.
-    const lambda = attacking ? 58 : input.state === 'block' ? 32 : 18;
-    const blend = 1 - Math.exp(-lambda * dt);
-    rig.weaponSocket.position.lerp(this.socketTarget, blend);
-    this.currentSocketQuat.slerp(this.socketQuat, blend);
     rig.weaponSocket.quaternion.copy(this.currentSocketQuat);
+    this.constrainWeaponReach();
+  }
+
+  private constrainWeaponReach(): void {
+    const rig = this.rig;
+    rig.chest.getWorldQuaternion(this.chestWorldQuat);
+    const swordQuat = qHand.copy(this.chestWorldQuat).multiply(this.currentSocketQuat);
+    this.targetSocketWorld.copy(rig.weaponSocket.position).applyMatrix4(rig.chest.matrixWorld);
+    const maxReach = (rig.armLengths.upper + rig.armLengths.lower) * 0.974;
+    const twoHanded = this.pose.gripTarget >= 0.9 && this.gripWeight > 0.68;
+    const mainShoulder = rig.shoulderR.getWorldPosition(this.shoulderWorld);
+    this.gripDesired.copy(rig.gripMain.position).applyQuaternion(swordQuat);
+    const correction = this.reachCorrection.copy(this.targetSocketWorld);
+    if (twoHanded) {
+      rig.shoulderL.getWorldPosition(this.leftShoulderWorld);
+      this.offGripOffset.copy(rig.gripOff.position).applyQuaternion(swordQuat);
+    }
+
+    // Alternate projection onto each arm's reach sphere. A shift for the
+    // support hand can move the lead hand, so re-check both after each shift.
+    for (let i = 0; i < (twoHanded ? 4 : 1); i++) {
+      this.clampGripReach(mainShoulder, this.gripDesired, maxReach);
+      if (twoHanded) {
+        this.clampGripReach(this.leftShoulderWorld, this.offGripOffset, maxReach);
+      }
+    }
+    correction.subVectors(this.targetSocketWorld, correction);
+    this.chestLocalCorrection.copy(correction).applyQuaternion(qDir.copy(this.chestWorldQuat).invert());
+    rig.weaponSocket.position.add(this.chestLocalCorrection);
+  }
+
+  private clampGripReach(shoulder: THREE.Vector3, offset: THREE.Vector3, maxReach: number): void {
+    this.gripDelta.copy(this.targetSocketWorld).add(offset).sub(shoulder);
+    const distance = this.gripDelta.length();
+    if (distance > maxReach) {
+      this.targetSocketWorld.addScaledVector(this.gripDelta, maxReach / distance - 1);
+    }
   }
 
   private solveHands(dt: number, input: GutsAnimationInput): void {
