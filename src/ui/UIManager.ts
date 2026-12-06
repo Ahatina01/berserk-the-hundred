@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DEFAULT_SETTINGS, DIFFICULTIES, type GameSettings } from '../config/gameConfig';
+import { DEFAULT_SETTINGS, DIFFICULTIES, RAGE, type GameSettings } from '../config/gameConfig';
 import type { LockTarget } from '../combat/types';
 import type { Samson } from '../entities/Samson';
 import type { Player } from '../entities/Player';
@@ -64,6 +64,9 @@ export class UIManager {
   private readonly fadeEl = document.getElementById('fade') as HTMLElement;
   private readonly letterbox = document.getElementById('letterbox') as HTMLElement;
   private readonly healthFill = document.getElementById('health-fill') as HTMLElement;
+  private readonly rageHealing = document.getElementById('rage-healing') as HTMLElement;
+  private pendingRageHealing = 0;
+  private rageHealingAnimation: Animation | null = null;
   private readonly rageBar = document.getElementById('rage-bar') as HTMLElement;
   private readonly rageFill = document.getElementById('rage-fill') as HTMLElement;
   private readonly ragePrompt = document.getElementById('rage-prompt') as HTMLElement;
@@ -135,6 +138,8 @@ export class UIManager {
   constructor(events: UIEvents, initialSettings: GameSettings) {
     this.events = events;
     this.settings = { ...initialSettings };
+    const rageControls = document.getElementById('rage-controls') as HTMLElement;
+    rageControls.textContent = `Активация ярости при полной шкале. Пока действует ярость, Гатс неуязвим и восстанавливает до ${RAGE.healingPerKill} ед. здоровья за каждого убитого врага.`;
     this.bindButtons();
     this.bindSettings();
     this.createEmbers();
@@ -389,11 +394,26 @@ export class UIManager {
     this.loadingScreen.classList.toggle('hidden', !visible);
   }
 
+  queueRageHealing(amount: number): void {
+    this.pendingRageHealing += amount;
+  }
+
   updateHud(state: HudState, camera: THREE.PerspectiveCamera): void {
     const player = state.player;
     const health = Math.round(player.health);
-    if (health !== this.lastHealth) {
+    const healed = this.pendingRageHealing;
+    this.pendingRageHealing = 0;
+    if (healed > 0) {
+      this.rageHealing.textContent = `+${Math.round(healed)} HP`;
+      this.rageHealingAnimation?.cancel();
+      this.rageHealingAnimation = this.rageHealing.animate(
+        [{ opacity: 1 }, { opacity: 1, offset: 0.65 }, { opacity: 0 }],
+        950,
+      );
+    }
+    if (health !== this.lastHealth || healed > 0) {
       this.lastHealth = health;
+      this.healthFill.style.transition = healed > 0 ? 'none' : '';
       this.healthFill.style.width = `${Math.max(0, player.healthRatio) * 100}%`;
       this.healthText.textContent = `${health} / ${player.maxHealth}`;
     }

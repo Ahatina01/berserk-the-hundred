@@ -123,6 +123,7 @@ export interface AttackDef {
 export const RAGE = {
   max: 100,
   perKill: 5,
+  healingPerKill: 10,
   duration: 15,
   activationDuration: 0.48,
   damage: 2.5,

@@ -688,6 +688,17 @@ body {
   position: relative;
 }
 
+.rage-healing {
+  position: absolute;
+  top: 0;
+  right: 84px;
+  opacity: 0;
+  pointer-events: none;
+  color: #a4d488;
+  font: 600 11px var(--mono-font);
+  text-shadow: 0 1px 3px #000;
+}
+
 .health-bar .bar-fill {
   background: linear-gradient(90deg, #42100d, #8d211a 52%, #a93226);
   box-shadow: inset 0 1px 0 rgba(255, 170, 140, 0.18), 0 0 8px rgba(120, 25, 18, 0.22);

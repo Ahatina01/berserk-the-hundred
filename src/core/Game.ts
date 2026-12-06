@@ -442,6 +442,7 @@ export class Game {
   private handleEnemyKilled = (enemy: EnemyLike): void => {
     this.stats.kills = Math.min(99, this.stats.kills + 1);
     this.player?.creditRageKill();
+    this.ui.queueRageHealing(this.player?.healFromRageKill() ?? 0);
     if (this.lockedTarget === (enemy as unknown as LockTarget)) this.lockedTarget = null;
     if (this.stats.kills >= 99 && !this.pendingBoss && !this.bossSpawned) {
       this.pendingBoss = true;
@@ -478,6 +479,7 @@ export class Game {
     this.bossKilled = true;
     this.lockedTarget = null;
     if (this.playerContext) this.playerContext.lockedTarget = null;
+    this.ui.queueRageHealing(this.player?.healFromRageKill() ?? 0);
     this.player?.celebrate();
     this.input.exitLock();
     this.ui.hideMessage();

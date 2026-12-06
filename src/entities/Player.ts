@@ -211,6 +211,14 @@ export class Player {
     }
   }
 
+  healFromRageKill(): number {
+    if (!this.rageActive || this.isDead) return 0;
+    const missingHealth = Math.min(this.maxHealth, PLAYER.maxHealth) - this.health;
+    const restored = Math.max(0, Math.min(missingHealth, RAGE.healingPerKill));
+    this.health += restored;
+    return restored;
+  }
+
   private clearRage(): void {
     this.rageCharge = 0;
     this.rageRemaining = 0;
